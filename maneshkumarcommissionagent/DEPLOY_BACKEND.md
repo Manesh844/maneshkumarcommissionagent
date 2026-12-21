@@ -154,9 +154,29 @@ Email me bheja gaya link naye domain par jana chahiye.
 
 ---
 
+## STEP 10 — Bank Alfalah merchant (Return URL / Listener URL)
+
+Bank ke merchant portal me jo 2 links maange jate hain, wo yeh hain (detail:
+`PAYMENT_BANK_ALFALAH_URLS.md`):
+
+```
+Return URL   : https://maneshkumarcommissionagent.dpdns.org/payment-return
+Listener URL : https://vneknnmhnbkltkhihbok.supabase.co/functions/v1/payment-webhook
+```
+
+`payment-return.html` + `vercel.json` ka `/payment-return(.*)` rewrite already
+repo me hain (Vercel deploy par khud live ho jayenge). `payment-webhook` function
+Supabase → Edge Functions me deploy hona chahiye — **Verify JWT OFF**.
+
+⚠️ Merchant portal me **Generate Credentials** dabate hi ye dono URLs lock ho
+jate hain (ghalti par account ~72 ghante disable). Pehle browser me Return URL
+khol kar check karein, phir paste karein.
+
 ## Aapki taraf se baaki
 
 - **Supabase access token revoke karein** (chat me bheja tha = compromised)
+- Bank Alfalah credentials (Merchant ID, Store ID, Hash, Username, Password,
+  Key1, Key2, Channel ID) → APG handshake + listener mapping
 - EasyPaisa: Store ID + Hash Key (approval ke baad) → webhook mapping
 - Turnstile: Site Key + Secret Key → CAPTCHA integration
 - Brevo par purana `nukto.shop` sender hata kar naya domain authenticate karein
