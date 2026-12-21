@@ -75,10 +75,6 @@
   ],
   "rewrites": [
     {
-      "source": "/payment-return/(.*)",
-      "destination": "/payment-return.html"
-    },
-    {
       "source": "/robots.txt",
       "has": [
         {

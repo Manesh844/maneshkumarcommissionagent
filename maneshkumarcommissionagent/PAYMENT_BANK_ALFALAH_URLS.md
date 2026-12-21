@@ -35,8 +35,9 @@ Return URL   : https://maneshkumarcommissionagent.dpdns.org/payment-return
 Listener URL : https://vneknnmhnbkltkhihbok.supabase.co/functions/v1/payment-webhook
 ```
 
-- **Return URL** ka page is repo me hai — `payment-return.html`
-  (`vercel.json` ka rewrite `/payment-return(.*)` → `/payment-return.html`).
+- **Return URL** ka page is repo me hai — `payment-return.html`. URL `/payment-return`
+  `cleanUrls` khud serve karta hai — **is path par koi rewrite/redirect rule nahi**
+  (kyunke har rule ne redirect loop banaya, neeche 4b dekhein).
   Yeh page bank ke bheje hue `O`, `RC`, `RD`, `TS` params (query **ya** path dono
   style) parh kar result dikhata hai, aur kuch bhi “paid” mark nahi karta.
 - **Listener URL** ka code is repo me hai — `functions/payment-webhook/index.ts`.
@@ -88,6 +89,9 @@ Nakaam case bhi check karein:
 
 Yahan “Payment mukammal nahi hui” aana chahiye.
 
+> ⚠️ Is path par dobara rewrite/redirect **na** add karein — `/payment-return` aur
+> `/payment-return.html` ek hi file hain, aur `cleanUrls` ke saath koi bhi rule loop bana deta hai.
+
 **(b) Listener URL** — browser me kholne par yeh JSON aana chahiye (404/HTML nahi):
 
 ```json
@@ -118,7 +122,7 @@ domain ka `url` dene par `400 untrusted status url` aayega — yeh jaan boojh ka
 
 | Bug | Kya hua tha | Fix |
 |---|---|---|
-| `ERR_TOO_MANY_REDIRECTS` on `/payment-return` | `vercel.json` ka rewrite `/payment-return(.*)` → `/payment-return.html`; `cleanUrls` us `.html` ko wapas `/payment-return` par 308 karta tha → **infinite loop** | Rewrite sirf `/payment-return/(.*)` (path-style params) ke liye; `/payment-return` ab `cleanUrls` khud serve karta hai |
+| `ERR_TOO_MANY_REDIRECTS` on `/payment-return` | `vercel.json` me is path par rewrite tha (`/payment-return(.*)` → `/payment-return.html`). Vercel ka matcher trailing slash ko optional rakhta hai, is liye rewrite apne hi destination (`/payment-return.html` → cleanUrls → `/payment-return`) ko dobara match kar ke **infinite loop** bana raha tha. Chhoti rewrite (`/payment-return/(.*)`) ne bhi loop kiya — matlab us path par **koi bhi rule** khatarnak hai. | **Is path par saare rewrites hata diye.** Ab page sirf `cleanUrls` se serve hota hai (`/payment-return` → `payment-return.html`), koi rule/redirect beech me nahi |
 | Listener: `BOOT_ERROR — Function failed to start` | Edge Function ke top par `import … from "https://esm.sh/@supabase/supabase-js@2"` tha; boot par remote module load na hone se function start hi nahi hota tha | Import hata diya — Supabase REST/RPC seedha `fetch()` se (koi external dependency nahi) |
 
 ---
