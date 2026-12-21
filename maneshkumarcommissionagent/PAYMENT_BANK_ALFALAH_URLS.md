@@ -79,7 +79,7 @@ disable ho jata hai. Is liye:
 https://maneshkumarcommissionagent.dpdns.org/payment-return?O=A10&RC=00&RD=Success&TS=Paid
 ```
 
-Page par “Payment mil gayi — shukriya!” aur **Bank order ID = A10** dikhna chahiye.
+Page par **“Thank you for shopping!”** aur **Bank order ID = A10** dikhna chahiye.
 Nakaam case bhi check karein:
 
 ```
@@ -88,11 +88,19 @@ Nakaam case bhi check karein:
 
 Yahan “Payment mukammal nahi hui” aana chahiye.
 
-**(b) Listener URL** — browser me kholne par JSON aana chahiye (404/HTML nahi):
+**(b) Listener URL** — browser me kholne par yeh JSON aana chahiye (404/HTML nahi):
+
+```json
+{"ok":true,"service":"payment-webhook","ready":true}
+```
+
+Ek galat-domain test (SSRF guard chal raha hai ya nahi):
 
 ```
-https://vneknnmhnbkltkhihbok.supabase.co/functions/v1/payment-webhook
+…/payment-webhook?url=https://example.com/test
 ```
+
+Jawab: `{"ok":false,"error":"untrusted status url"}` = guard theek hai.
 
 Bank ke asli call ki tarah test (sandbox ke baad, apne merchant ID/Store ID ke saath):
 
@@ -103,6 +111,15 @@ Bank ke asli call ki tarah test (sandbox ke baad, apne merchant ID/Store ID ke s
 Jawab me `{"ok":true,"received":true,…}` aaye = Listener zinda hai. Kisi **doosre**
 domain ka `url` dene par `400 untrusted status url` aayega — yeh jaan boojh kar hai
 (warna koi bhi banda hamare server se kisi bhi URL ko fetch karwa leta — SSRF).
+
+---
+
+## 4b. 2026-12-21 ke do bug (fix ho gaye)
+
+| Bug | Kya hua tha | Fix |
+|---|---|---|
+| `ERR_TOO_MANY_REDIRECTS` on `/payment-return` | `vercel.json` ka rewrite `/payment-return(.*)` → `/payment-return.html`; `cleanUrls` us `.html` ko wapas `/payment-return` par 308 karta tha → **infinite loop** | Rewrite sirf `/payment-return/(.*)` (path-style params) ke liye; `/payment-return` ab `cleanUrls` khud serve karta hai |
+| Listener: `BOOT_ERROR — Function failed to start` | Edge Function ke top par `import … from "https://esm.sh/@supabase/supabase-js@2"` tha; boot par remote module load na hone se function start hi nahi hota tha | Import hata diya — Supabase REST/RPC seedha `fetch()` se (koi external dependency nahi) |
 
 ---
 

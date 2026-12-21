@@ -1,6 +1,6 @@
-// Manesh Kumar Commission Agent — payment gateway WEBHOOK Edge Function (Supabase)
+// Manesh Kumar Commission Agent — payment gateway WEBHOOK / LISTENER Edge Function
 // Deploy:  supabase functions deploy payment-webhook --no-verify-jwt
-// Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, WEBHOOK_SECRET
+// Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, WEBHOOK_SECRET (HMAC path ke liye)
 //
 // Gateway webhook / LISTENER URL (yehi URL bank ko dena hai):
 //   https://vneknnmhnbkltkhihbok.supabase.co/functions/v1/payment-webhook
@@ -13,40 +13,24 @@
 //   B) Signature wala generic webhook — JSON body + `x-signature` HMAC
 //      (WEBHOOK_SECRET). Gateway-neutral mapping neeche hai.
 //
+// 2026-12-21 FIX — "BOOT_ERROR: Function failed to start":
+//   Pehle yahan `import { createClient } from "https://esm.sh/@supabase/supabase-js@2"`
+//   tha. Edge runtime boot ke waqt woh remote module load nahi kar pa raha tha,
+//   is liye function start hi nahi hota tha (browser me BOOT_ERROR / 500).
+//   Ab koi external import NAHI — Supabase REST/RPC seedha `fetch()` se call hota
+//   hai. Boot fast + deterministic, aur koi third-party CDN dependency nahi.
+//
 // Audit fixes vs v1:
-//  #11  amount ab record hota hai AUR order total se match kiya jata hai.
-//       Mismatch = payment verify NAHI hoti (Rs.10 bhej kar Rs.10,000 ka
-//       order paid nahi karwaya ja sakta).
+//  #11  amount record hota hai AUR order total se match hota hai; mismatch =
+//       payment verify NAHI hoti (Rs.10 bhej kar Rs.10,000 ka order paid nahi).
 //  #12  HMAC comparison constant-time hai (double-HMAC), `!==` nahi.
 //  #10  Wildcard CORS hata diya — webhook server-to-server hai.
-//  #13  release_order_stock ab public RPC nahi; internal _release_order_stock
-//       sirf service_role se call hota hai (yahi function).
+//  #13  stock release sirf service_role se (_release_order_stock RPC).
 //
 // Baaki guarantees: signature verify, idempotent pending→verified,
 // order status kabhi customer ke browser se set nahi hota.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-// ---------- inlined helpers (dashboard deploy me _shared import kaam nahi karta) ----------
-const ALLOWED = new Set(
-  (Deno.env.get("ALLOWED_ORIGINS") ||
-    "https://maneshkumarcommissionagent.dpdns.org,https://www.maneshkumarcommissionagent.dpdns.org")
-    .split(",").map((s) => s.trim()).filter(Boolean),
-);
-
-function corsFor(req: Request): Record<string, string> {
-  const origin = req.headers.get("origin") || "";
-  const h: Record<string, string> = {
-    "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type, x-signature, x-session",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
-  if (origin && ALLOWED.has(origin)) h["Access-Control-Allow-Origin"] = origin;
-  return h;
-}
-
-// Webhooks ko browser CORS ki zaroorat nahi — sirf preflight ka jawab.
+// ---------- helpers ----------
 function webhookCors(): Record<string, string> {
   return { "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" };
 }
@@ -56,11 +40,6 @@ function json(body: unknown, status: number, headers: Record<string, string>) {
     status,
     headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
-}
-
-async function sha256(s: string): Promise<string> {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 async function hmacSha256(secret: string, msg: string): Promise<string> {
@@ -83,23 +62,60 @@ async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
-// DB-backed rate limiter (issue #9): in-memory Map multi-instance me bekaar hai.
-async function rateOk(
-  db: { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }> },
-  bucket: string, key: string, limit: number, windowSql: string,
-): Promise<boolean> {
+// ---------- Supabase REST (fetch-based — koi library import nahi) ----------
+function supaUrl(): string {
+  return (Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
+}
+function supaKey(): string {
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+}
+function svcHeaders(): Record<string, string> {
+  const k = supaKey();
+  return {
+    apikey: k,
+    authorization: `Bearer ${k}`,
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+}
+
+async function rpc(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ data: unknown; error: string | null }> {
+  const base = supaUrl();
+  if (!base || !supaKey()) return { data: null, error: "supabase not configured" };
   try {
-    const { data } = await db.rpc("rate_hit", {
-      p_bucket: bucket, p_key: key, p_limit: limit, p_window: windowSql,
+    const r = await fetch(`${base}/rest/v1/rpc/${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: svcHeaders(),
+      body: JSON.stringify(args),
     });
-    return data !== false;
-  } catch {
-    return false; // fail CLOSED: limiter down = request reject
+    const text = await r.text();
+    if (!r.ok) return { data: null, error: `rpc ${name} http ${r.status}: ${text.slice(0, 200)}` };
+    return { data: text ? JSON.parse(text) : null, error: null };
+  } catch (e) {
+    return { data: null, error: `rpc ${name} failed: ${String(e).slice(0, 200)}` };
   }
 }
 
-function clientIp(req: Request): string {
-  return (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+async function patchOrder(
+  filter: string,
+  patch: Record<string, unknown>,
+): Promise<{ error: string | null }> {
+  const base = supaUrl();
+  if (!base || !supaKey()) return { error: "supabase not configured" };
+  try {
+    const r = await fetch(`${base}/rest/v1/nukto_orders?${filter}`, {
+      method: "PATCH",
+      headers: { ...svcHeaders(), prefer: "return=minimal" },
+      body: JSON.stringify(patch),
+    });
+    if (!r.ok) return { error: `patch orders http ${r.status}: ${(await r.text()).slice(0, 200)}` };
+    return { error: null };
+  } catch (e) {
+    return { error: `patch orders failed: ${String(e).slice(0, 200)}` };
+  }
 }
 
 // ---------- BANK ALFALAH APG LISTENER ----------
@@ -140,7 +156,7 @@ async function alfalahListener(statusUrl: string, cors: Record<string, string>) 
     const r = await fetch(u.toString(), { method: "GET", headers: { accept: "application/json" } });
     text = await r.text();
   } catch {
-    return json({ ok: false, error: "bank unreachable" }, 502, cors);
+    return json({ ok: false, error: "bank unreachable", apg_order: apgOrder }, 502, cors);
   }
   const s = apgParse(text);
   const code = String(s.ResponseCode || s.responseCode || s.RC || "").trim();
@@ -148,11 +164,11 @@ async function alfalahListener(statusUrl: string, cors: Record<string, string>) 
   const desc = String(s.Description || s.description || s.RD || "").trim();
   const paid = code === "00" && /paid|success|approved/i.test(`${tStatus} ${desc}`);
 
-  // NOTE (owner action): AGP order id ko hamare order se jodna baqi hai
-  // (checkout ka `advance_ref`) aur amount ke baghair `_mark_paid` jaan boojh kar
-  // call NAHI hota — warna "amount verify kiye baghair paid" wala hole khul
-  // jata hai. Us waqt tak yeh branch sirf ACK + log karti hai; confirmation
-  // admin panel se manual hoti hai (jaisa aaj hai).
+  // NOTE (owner action): APG order id ko hamare order se jodna baqi hai
+  // (`advance_ref`) aur amount ke baghair `_mark_paid` jaan boojh kar call NAHI
+  // hota — warna "amount verify kiye baghair paid" wala hole khul jata hai.
+  // Us waqt tak yeh branch sirf ACK + log karti hai; confirmation admin panel se
+  // manual hoti hai (jaisa aaj hai).
   console.log("APG IPN", JSON.stringify({
     apgOrder, code, tStatus, desc, paid, at: new Date().toISOString(),
   }));
@@ -160,29 +176,39 @@ async function alfalahListener(statusUrl: string, cors: Record<string, string>) 
   // 200 = "mil gaya, dobara na bhejo" — bank ka retry loop band ho jata hai.
   return json({ ok: true, received: true, apg_order: apgOrder, status: tStatus || code, paid }, 200, cors);
 }
-// ---------- end helpers ----------
 
+// ---------- request handler ----------
 Deno.serve(async (req) => {
   const cors = webhookCors();
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST" && req.method !== "GET") {
-    return json({ error: "method not allowed" }, 405, cors);
+    return json({ ok: false, error: "method not allowed" }, 405, cors);
   }
   try {
     // ---- (A) Bank Alfalah APG listener: POST/GET ?url=<bank OrderStatus URL> ----
     const self = new URL(req.url);
     const ipnUrl = self.searchParams.get("url") || self.searchParams.get("orderStatusURL") || "";
     if (ipnUrl) return await alfalahListener(ipnUrl, cors);
-    if (req.method === "GET") return json({ error: "method not allowed" }, 405, cors);
+
+    // Browser se URL kholne par (GET, koi param nahi) friendly JSON — 405 nahi,
+    // taake owner/gateway verification me "URL zinda hai" saaf nazar aaye.
+    if (req.method === "GET") {
+      return json({
+        ok: true,
+        service: "payment-webhook",
+        ready: true,
+        usage: "Bank Alfalah APG listener: POST ?url=<bank OrderStatus URL>",
+      }, 200, cors);
+    }
 
     // ---- (B) signed JSON webhook (HMAC via x-signature) ----
     const raw = await req.text();
     const sig = req.headers.get("x-signature") || "";
     const secret = Deno.env.get("WEBHOOK_SECRET") || "";
-    if (!secret) return json({ error: "not configured" }, 500, cors);
+    if (!secret) return json({ ok: false, error: "not configured" }, 500, cors);
     const expect = await hmacSha256(secret, raw);
     if (!await timingSafeEqual(sig, expect)) {
-      return json({ error: "invalid signature" }, 401, cors);
+      return json({ ok: false, error: "invalid signature" }, 401, cors);
     }
 
     const body = JSON.parse(raw);
@@ -194,44 +220,42 @@ Deno.serve(async (req) => {
       body.amount ?? body.paid_amount ?? body.transaction_amount ?? body.txnAmount ?? NaN,
     );
     const txnRef = String(body.txn_id || body.transaction_id || ref);
-    if (!ref) return json({ error: "missing reference" }, 400, cors);
+    if (!ref) return json({ ok: false, error: "missing reference" }, 400, cors);
 
-    const db = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
-    const paid = ["paid", "success", "successful", "captured", "verified", "0000"].includes(status);
-    const failed = ["failed", "cancelled", "canceled", "expired", "timeout", "declined"].includes(status);
+    const paidList = ["paid", "success", "successful", "captured", "verified", "0000"];
+    const failedList = ["failed", "cancelled", "canceled", "expired", "timeout", "declined"];
 
-    if (paid) {
+    if (paidList.includes(status)) {
       if (!Number.isFinite(amount)) {
         // Bina amount ke verify karna = issue #11. Reject, manual review.
-        return json({ error: "missing amount; not verified" }, 400, cors);
+        return json({ ok: false, error: "missing amount; not verified" }, 400, cors);
       }
       // _mark_paid: row lock + amount == order.total check + idempotent
-      const { data, error } = await db.rpc("_mark_paid", {
+      const { data, error } = await rpc("_mark_paid", {
         p_oid: ref, p_amount: amount, p_ref: txnRef,
       });
-      if (error) throw error;
-      const res = data as Record<string, unknown>;
-      if (res && res.ok === false) {
+      if (error) return json({ ok: false, error }, 502, cors);
+      const res = (data || {}) as Record<string, unknown>;
+      if (data && res.ok === false) {
         // amount mismatch ya order missing → 409, gateway retry kar sakta hai
         return json({ ok: false, reason: res.reason }, 409, cors);
       }
-      return json({ ok: true, ...(res || {}) }, 200, cors);
+      return json({ ok: true, ...res }, 200, cors);
     }
 
-    if (failed) {
+    if (failedList.includes(status)) {
       // stock hold release + order cancel (idempotent, internal function)
-      const { error } = await db.rpc("_release_order_stock", { p_oid: ref });
-      if (error) throw error;
-      await db.from("nukto_orders")
-        .update({ payment_status: "failed" })
-        .eq("id", ref).eq("payment_status", "pending");
+      const rel = await rpc("_release_order_stock", { p_oid: ref });
+      if (rel.error) return json({ ok: false, error: rel.error }, 502, cors);
+      await patchOrder(
+        `id=eq.${encodeURIComponent(ref)}&payment_status=eq.pending`,
+        { payment_status: "failed" },
+      );
       return json({ ok: true }, 200, cors);
     }
     return json({ ok: true, ignored: status }, 200, cors);
-  } catch {
-    return json({ error: "Something went wrong." }, 500, cors);
+  } catch (err) {
+    console.error("payment-webhook error", String(err));
+    return json({ ok: false, error: "Something went wrong." }, 500, cors);
   }
 });

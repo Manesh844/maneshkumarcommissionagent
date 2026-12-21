@@ -75,7 +75,7 @@
   ],
   "rewrites": [
     {
-      "source": "/payment-return(.*)",
+      "source": "/payment-return/(.*)",
       "destination": "/payment-return.html"
     },
     {
