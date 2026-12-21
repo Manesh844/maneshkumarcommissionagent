@@ -2,8 +2,16 @@
 // Deploy:  supabase functions deploy payment-webhook --no-verify-jwt
 // Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, WEBHOOK_SECRET
 //
-// Gateway webhook URL:
-//   https://<project>.supabase.co/functions/v1/payment-webhook
+// Gateway webhook / LISTENER URL (yehi URL bank ko dena hai):
+//   https://vneknnmhnbkltkhihbok.supabase.co/functions/v1/payment-webhook
+//
+// Do tarah ki requests yahan aati hain:
+//   A) Bank Alfalah APG listener — APG POST karta hai  ?url=<OrderStatus URL>
+//      (aur wo URL bankalfalah.com ka hota hai). Hum us URL ko GET kar ke
+//      final status parhte hain, 200 ack dete hain taake bank retry band kare.
+//      Detail: PAYMENT_BANK_ALFALAH_URLS.md
+//   B) Signature wala generic webhook — JSON body + `x-signature` HMAC
+//      (WEBHOOK_SECRET). Gateway-neutral mapping neeche hai.
 //
 // Audit fixes vs v1:
 //  #11  amount ab record hota hai AUR order total se match kiya jata hai.
@@ -93,13 +101,81 @@ async function rateOk(
 function clientIp(req: Request): string {
   return (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
 }
+
+// ---------- BANK ALFALAH APG LISTENER ----------
+// APG ka contract: listener par POST aata hai jisme `url` parameter = bank ka
+// OrderStatus URL. Us URL ko GET karne par final status milta hai.
+// SSRF se bachne ke liye sirf yeh 2 host allow hain (https only) — user/browser
+// kabhi bhi is branch se kisi random URL ko fetch nahi karwa sakta.
+const APG_HOSTS = new Set(["payments.bankalfalah.com", "sandbox.bankalfalah.com"]);
+
+// APG "JSON" kabhi proper JSON hota hai, kabhi `{ ResponseCode = "00", ... }`
+// style pseudo-JSON — dono parhne ke liye JSON pehle, phir key=value regex.
+function apgParse(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const j = JSON.parse(text);
+    for (const [k, v] of Object.entries(j)) out[k] = String(v);
+    if (Object.keys(out).length) return out;
+  } catch { /* niche regex */ }
+  const re = /([A-Za-z_][A-Za-z0-9_]*)\s*[=:]\s*"?([^",}\r\n]*)"?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out[m[1]] = m[2].trim();
+  return out;
+}
+
+async function alfalahListener(statusUrl: string, cors: Record<string, string>) {
+  let u: URL;
+  try {
+    u = new URL(statusUrl);
+  } catch {
+    return json({ ok: false, error: "bad url" }, 400, cors);
+  }
+  if (u.protocol !== "https:" || !APG_HOSTS.has(u.hostname.toLowerCase())) {
+    return json({ ok: false, error: "untrusted status url" }, 400, cors);
+  }
+  const apgOrder = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+  let text = "";
+  try {
+    const r = await fetch(u.toString(), { method: "GET", headers: { accept: "application/json" } });
+    text = await r.text();
+  } catch {
+    return json({ ok: false, error: "bank unreachable" }, 502, cors);
+  }
+  const s = apgParse(text);
+  const code = String(s.ResponseCode || s.responseCode || s.RC || "").trim();
+  const tStatus = String(s.TransactionStatus || s.status || s.TS || "").trim();
+  const desc = String(s.Description || s.description || s.RD || "").trim();
+  const paid = code === "00" && /paid|success|approved/i.test(`${tStatus} ${desc}`);
+
+  // NOTE (owner action): AGP order id ko hamare order se jodna baqi hai
+  // (checkout ka `advance_ref`) aur amount ke baghair `_mark_paid` jaan boojh kar
+  // call NAHI hota — warna "amount verify kiye baghair paid" wala hole khul
+  // jata hai. Us waqt tak yeh branch sirf ACK + log karti hai; confirmation
+  // admin panel se manual hoti hai (jaisa aaj hai).
+  console.log("APG IPN", JSON.stringify({
+    apgOrder, code, tStatus, desc, paid, at: new Date().toISOString(),
+  }));
+
+  // 200 = "mil gaya, dobara na bhejo" — bank ka retry loop band ho jata hai.
+  return json({ ok: true, received: true, apg_order: apgOrder, status: tStatus || code, paid }, 200, cors);
+}
 // ---------- end helpers ----------
 
 Deno.serve(async (req) => {
   const cors = webhookCors();
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "method not allowed" }, 405, cors);
+  if (req.method !== "POST" && req.method !== "GET") {
+    return json({ error: "method not allowed" }, 405, cors);
+  }
   try {
+    // ---- (A) Bank Alfalah APG listener: POST/GET ?url=<bank OrderStatus URL> ----
+    const self = new URL(req.url);
+    const ipnUrl = self.searchParams.get("url") || self.searchParams.get("orderStatusURL") || "";
+    if (ipnUrl) return await alfalahListener(ipnUrl, cors);
+    if (req.method === "GET") return json({ error: "method not allowed" }, 405, cors);
+
+    // ---- (B) signed JSON webhook (HMAC via x-signature) ----
     const raw = await req.text();
     const sig = req.headers.get("x-signature") || "";
     const secret = Deno.env.get("WEBHOOK_SECRET") || "";
