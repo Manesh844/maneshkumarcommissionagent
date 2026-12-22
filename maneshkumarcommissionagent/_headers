@@ -1,0 +1,43 @@
+# Cloudflare Pages security + cache headers.
+# Equivalent of vercel.json "headers" (hosting moved Vercel -> Cloudflare Pages).
+# Keep the CSP value in sync with vercel.json and _worker.js.
+/*
+    Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'self'; upgrade-insecure-requests; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://hhcnewapp.blr1.cdn.digitaloceanspaces.com https://hhcnewapp.blr1.digitaloceanspaces.com https://hhcdropshipping.b-cdn.net; media-src 'self' blob: https://hhcnewapp.blr1.cdn.digitaloceanspaces.com https://hhcnewapp.blr1.digitaloceanspaces.com https://hhcdropshipping.b-cdn.net; connect-src 'self' https://vneknnmhnbkltkhihbok.supabase.co wss://vneknnmhnbkltkhihbok.supabase.co https://api.brevo.com; font-src 'self' data:; form-action 'self'; worker-src 'self'
+    X-Content-Type-Options: nosniff
+    X-Frame-Options: SAMEORIGIN
+    Referrer-Policy: strict-origin-when-cross-origin
+    Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=(), usb=(), midi=(), magnetometer=(), accelerometer=(), gyroscope=(), display-capture=(), browsing-topics=(), interest-cohort=()
+    Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+    Cross-Origin-Opener-Policy: same-origin
+    X-XSS-Protection: 1; mode=block
+    Cache-Control: public, max-age=0, must-revalidate
+
+/catalog.js
+    Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/*.png
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.jpg
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.jpeg
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.webp
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.gif
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.svg
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/*.ico
+    Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/manifest-mkca.webmanifest
+    Content-Type: application/manifest+json; charset=utf-8
+
+/manifest-nukto.webmanifest
+    Content-Type: application/manifest+json; charset=utf-8
