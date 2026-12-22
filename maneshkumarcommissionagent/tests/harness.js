@@ -312,8 +312,13 @@ t("RELOAD: admin delivery fee persisted", app2.settings.deliveryFee === 249, app
 app2.renderFooter();
 const foot2 = document.getElementById("footer").innerHTML;
 t("RELOAD: landing page SHOWS admin banner text (footer)", foot2.includes("NEW HOME DESCRIPTION FROM ADMIN"), foot2.slice(0, 120));
-t("RELOAD: tagline is brand identity — the brand line wins over any cached value",
-  foot2.includes(app2.settings.tagline) && app2.settings.tagline === app2.BRAND.tagline,
+/* Owner (2026-12-22): tagline removed from the site — it must not display on
+   the landing page/footer/hero, even though the brand-locked value still
+   exists in settings data. */
+t("RELOAD: tagline NOT displayed (removed), brand lock still wins in data",
+  !foot2.includes(app2.settings.tagline) && app2.settings.tagline === app2.BRAND.tagline &&
+  !app2.productsPage("", "", "").includes(app2.BRAND.tagline) &&
+  !app2.productsPage("", "home-living", "").includes(app2.BRAND.heroLine),
   app2.settings.tagline);
 t("RELOAD: product price edit persisted", (app2.PRODUCTS.find(p => p.id === pid) || {}).price === 7777, (app2.PRODUCTS.find(p => p.id === pid) || {}).price);
 
@@ -1403,6 +1408,16 @@ t("m11: sections use Show more instead of weak subs", !src9.includes("High deman
   t("speed: slider first image is eager/high-priority, later slides deferred via data-src",
     /fetchpriority="high"/.test(home) && /data-src=/.test(home));
   t("speed: feed renders 24 cards first, rest on scroll", /FEED_STEP=24/.test(appSrc));
+  t("search: clean 'Results for' heading, no product count/number shown",
+    (() => { const s = app.productsPage("cream", "", ""); return /Results for/.test(s) && !/exact match/.test(s); })());
+  t("logo: nukto logo carries N (not MK) and tab icons exist on disk",
+    (() => { const svg = fs.readFileSync(path.join(__dirname, "..", "logo-nukto.svg"), "utf8");
+      return /25\.7 44\.2V33\.4l12\.6/.test(svg) && !/M24\.3/.test(svg) &&
+        fs.existsSync(path.join(__dirname, "..", "favicon-32.png")) &&
+        fs.existsSync(path.join(__dirname, "..", "logo-192.png")) &&
+        fs.existsSync(path.join(__dirname, "..", "logo-512.png")); })());
+  t("brands: famous tiles use real brand colours, store tiles use site primary",
+    /#FF6900/.test(home) && /var\(--primary-d\)/.test(home));
   t("design: the hero photo exists on disk and is a real JPEG",
     (() => { const f = path.join(__dirname, "..", "img", "hero-mkca.jpg");
       return fs.existsSync(f) && fs.readFileSync(f).slice(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])); })());
