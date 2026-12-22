@@ -307,9 +307,13 @@ t("RELOAD: brand lock wins over any cached/shared store name (two brands, one DB
   app2.settings.storeName);
 t("RELOAD: admin banner (home description) persisted", app2.settings.banner.includes("NEW HOME DESCRIPTION FROM ADMIN"), app2.settings.banner);
 t("RELOAD: admin delivery fee persisted", app2.settings.deliveryFee === 249, app2.settings.deliveryFee);
-t("RELOAD: landing page SHOWS admin banner text", app2.productsPage("", "", "").includes("NEW HOME DESCRIPTION FROM ADMIN"));
+/* Home now opens with the product slider (2026-12-22 redesign); the admin
+   banner + tagline live in the footer, which is part of the landing page. */
+app2.renderFooter();
+const foot2 = document.getElementById("footer").innerHTML;
+t("RELOAD: landing page SHOWS admin banner text (footer)", foot2.includes("NEW HOME DESCRIPTION FROM ADMIN"), foot2.slice(0, 120));
 t("RELOAD: tagline is brand identity — the brand line wins over any cached value",
-  app2.productsPage("", "", "").includes(app2.BRAND.tagline) && app2.settings.tagline === app2.BRAND.tagline,
+  foot2.includes(app2.settings.tagline) && app2.settings.tagline === app2.BRAND.tagline,
   app2.settings.tagline);
 t("RELOAD: product price edit persisted", (app2.PRODUCTS.find(p => p.id === pid) || {}).price === 7777, (app2.PRODUCTS.find(p => p.id === pid) || {}).price);
 
@@ -713,14 +717,18 @@ t("brand: wordmark shrinks on mobile so a 24-char name still fits",
 t("brand: mark cannot be squeezed by the flex row (flex:0 0 auto kept)",
   /\.logo \.logo-ico\{flex:0 0 auto/.test(headSrc));
 
-/* ---------- L: owner ruling — NO FOOTER, an endless product loop instead ----------
-   The footer block was removed on purpose, so these assertions now guard the removal:
-   renderFooter() must blank + hide #footer, and the feed must advertise itself as endless. */
+/* ---------- L: footer (owner reversed the old no-footer ruling, 2026-12-22) ----------
+   Naheed-style footer is back: payments (COD/Easypaisa/JazzCash/bank), trust
+   badges, shop + customer-care links, WhatsApp contact. The endless feed
+   still loops above it. */
 brandApp.renderFooter();
 const footEl = document.getElementById("footer");
-t("footer: renderFooter() empties the footer element", footEl.innerHTML === "", footEl.innerHTML.slice(0, 80));
-t("footer: renderFooter() hides it so no gap is left", footEl.style.display === "none", footEl.style.display);
-t("footer: no footer markup is injected by the app", !/<footer/i.test(brandApp.renderFooter.toString()) || /innerHTML=""|innerHTML = ""/.test(brandApp.renderFooter.toString()));
+t("footer: renderFooter() fills the footer with the foot-in layout", /foot-in/.test(footEl.innerHTML), footEl.innerHTML.slice(0, 80));
+t("footer: footer is visible (not hidden)", footEl.style.display !== "none", footEl.style.display);
+t("footer: payment methods named (COD / Easypaisa / JazzCash / bank)",
+  /Cash on Delivery/.test(footEl.innerHTML) && /Easypaisa/.test(footEl.innerHTML) && /JazzCash/.test(footEl.innerHTML) && /Bank/.test(footEl.innerHTML));
+t("footer: trusted-platform badges present", /Trusted platform/.test(footEl.innerHTML) && /48-hour/.test(footEl.innerHTML));
+t("footer: WhatsApp contact block present", /WhatsApp/.test(footEl.innerHTML) && /wa\.me/.test(footEl.innerHTML));
 t("footer: contact/policy links survive elsewhere (header gear + settings)",
   /shopInfoLinks/.test(headSrc) && brandApp.shopInfoLinks().some(x => x[0] === "contact") && brandApp.shopInfoLinks().some(x => x[0] === "refund-policy"));
 const bar = brandApp.endlessBarHTML();
@@ -813,7 +821,8 @@ t("m9: categories page shows every category up top (chip per category)", app.CAT
 t("m9: categories page renders a product rail per category", (cats9.match(/class="cat-rail"/g) || []).length === catsWithProducts);
 t("m9: categories page 'Show more' links to each category", (cats9.match(/href="#category:/g) || []).length >= catsWithProducts);
 // hero banner now reads like a heading (bigger) not a tiny caption
-t("m9: hero banner line uses heading style", /class="banner-line"/.test(home9) && /\.hero p\.banner-line\{font-size:clamp\(19px/.test(src9));
+t("m9: home renders the auto product slider first", /class="hero-slider"/.test(home9) && /hs-slide/.test(home9) && /hs-dot/.test(home9));
+t("m9: hero banner line style still defined for category hero", /\.hero p\.banner-line\{font-size:clamp\(19px/.test(src9));
 // charges: bigger heading + professional tagline, readable T&C
 t("m9: charges heading is larger (19px)", /\.tax-box-head\{[^}]*font-size:19px/.test(src9));
 t("m9: charges box carries the tagline", typeof app.CHARGE_TAGLINE === "string" && app.CHARGE_TAGLINE.length > 10);
@@ -1374,8 +1383,17 @@ t("m11: sections use Show more instead of weak subs", !src9.includes("High deman
 /* ---------- U: Concept C design layer (MKCA) ---------- */
 {
   const home = app.productsPage("", "", "");
-  t("design: the MKCA home renders the editorial split hero with its photo",
-    /class="hero hero-split"/.test(home) && /img\/hero-mkca\.jpg/.test(home) && /hero-photo/.test(home));
+  t("design: the MKCA home renders the auto full-screen product slider first",
+    /class="hero-slider"/.test(home) && /hs-slide/.test(home) && /hs-title/.test(home));
+  t("design: home redesign sections present (categories/sale1212/brands/banners/bags/shoes/deals)",
+    /pop-cat/.test(home) && /sale1212/.test(home) && /12\.12/.test(home) &&
+    /brand-chip/.test(home) && /brand-mono/.test(home) &&
+    /disc-banner/.test(home) && /Bags Collection/.test(home) && /Shoes & Footwear/.test(home) && /Hot Deals/.test(home));
+  t("design: discount banners use DIFFERENT percentages (not all the same)",
+    /disc-pct">50%/.test(home) && /disc-pct">40%/.test(home) && /disc-pct">15%/.test(home));
+  t("design: promo sale discounts exist with varied percentages",
+    (() => { const s = new Set(app.PRODUCTS.filter(p=>!p.hidden).map(p=>app.discountPct(p)).filter(d=>d>0)); return s.size >= 4; })());
+  t("design: New Year gift banner present", /New Year/.test(home) && /Gift Sale/.test(home));
   t("design: the hero photo exists on disk and is a real JPEG",
     (() => { const f = path.join(__dirname, "..", "img", "hero-mkca.jpg");
       return fs.existsSync(f) && fs.readFileSync(f).slice(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])); })());
