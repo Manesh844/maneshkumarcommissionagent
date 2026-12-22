@@ -629,6 +629,7 @@ function initCatalog(){
   // apply category renames to every product's label so cards show the new name
   Object.entries(catOverrides).forEach(([slug,o])=>{ if(o&&o.name){ allProducts().forEach(p=>{ if(p.cat===slug) p.catLabel=o.name; }); } });
   CATEGORIES = buildCategories();
+  buildPromoDiscounts();
   buildSearchIndex();
   sanitizeCart();
 }
@@ -991,7 +992,38 @@ let prodEdit = store.get("nukto.prodEdit", {});
 // Per-product promotions are separate from the selling price, so the admin can
 // change or remove a discount without losing the original price.
 let productDiscounts = store.get("nukto.productDiscounts", {});
-function discountPct(p){ return Math.max(0,Math.min(90,Number(productDiscounts[p&&p.id]||0))); }
+/* ---------- PROMO SALE DISCOUNTS (owner 2026-12-22: apne hisaab se ache
+   discounts dein — 40/50/25/45/20/30, kuch par 10, kuch par 15; sab ek jaisi
+   percentages NAHI). Base catalog price (CSV Variant Price) kabhi change nahi
+   hota — ye sirf sale overlay hai, salePrice() is se discounted price banata
+   hai. Admin panel ka per-product discount is par hamesha jeet-ta hai, aur
+   PROMO_DISCOUNTS ko khaali karne se promo band ho jata hai. */
+const PROMO_ENABLED = true;
+let PROMO_DISCOUNTS = {};
+const PROMO_RULES = [
+  { re:/\b(bag|handbag|backpack|purse|clutch|wallet|tote)\b/i, pcts:[45,30,20,15,40,25] },
+  { re:/\b(shoe|shoes|sneaker|sneakers|sandal|sandals|heel|heels|khussa|chappal|slipper|slippers|loafer|loafers)\b/i, pcts:[40,25,30,10,20,15] },
+  { cat:"electronics-appliances", pcts:[50,30,25,15,40,20] },
+  { cat:"health-beauty", pcts:[30,20,15,10,25,40] },
+  { cat:"fashion-apparel", pcts:[45,30,20,15,25,50] },
+  { cat:"home-living", pcts:[25,45,20,10,30,15] },
+];
+function buildPromoDiscounts(){
+  PROMO_DISCOUNTS = {};
+  if(!PROMO_ENABLED) return;
+  const pool = allProducts().filter(p=>p.stock>0 && p.img && !isVideoUrl(p.img));
+  PROMO_RULES.forEach(rule=>{
+    const hits = pool.filter(p=> rule.cat ? p.cat===rule.cat : rule.re.test(p.name));
+    if(!hits.length) return;
+    const want = Math.min(8, hits.length);
+    const step = Math.max(1, Math.floor(hits.length/want));
+    for(let i=0, k=0; i<hits.length && k<want; i+=step, k++){
+      const id = hits[i].id;
+      if(!(id in PROMO_DISCOUNTS)) PROMO_DISCOUNTS[id] = rule.pcts[k % rule.pcts.length];
+    }
+  });
+}
+function discountPct(p){ return Math.max(0,Math.min(90,Number(productDiscounts[p&&p.id]||0) || Number(PROMO_DISCOUNTS[p&&p.id]||0))); }
 function salePrice(p,base){ const n=Number(base==null?(p?p.price:0):base)||0; const d=discountPct(p); return d?Math.max(1,Math.round(n*(1-d/100))):n; }
 function setProductDiscount(id,val){
   if(!needEdit()) return;
@@ -1854,7 +1886,7 @@ function buildSearchIndex(){
   try{ _SEARCH_CACHE.clear(); }catch(e){}
   allProducts().forEach(p=>{
     const name = normText(p.name);
-    const head = name+" "+normText(p.catLabel)+" "+normText(p.emoji||"");
+    const head = name+" "+normText(p.catLabel)+" "+normText(p.emoji||"")+" "+normText(p.store||"");
     const all  = head+" "+normText(p.desc)+" "+normText(p.id)+" "+normText(p.store); // id/store internal-only (UI me kabhi show nahi hote)
     _SEARCH_INDEX.set(p.id, {name, head, all});
   });
@@ -2165,22 +2197,67 @@ document.addEventListener("click",function(e){
 });
 
 /* ---------- footer ----------
-   Owner: "i dont want footer because i wanted a loop of page that will keep
-   scrolling the products until its never end. so keep scrolling sys available."
-   The <footer> element stays in the DOM (CSS hides it, and old code paths that
-   call renderFooter() keep working) but renders nothing. Everything a footer used
-   to hold — shop links, payment info, policies, WhatsApp — lives in the header
-   gear menu and on the Support / Contact pages, and the feed below it never ends. */
+   Owner (2026-12-22) reversed the old "no footer" ruling: Naheed.pk-style
+   footer chahye — banks/payment names, trusted-platform badges, shop +
+   customer-care links, WhatsApp/social contact. The endless product feed
+   still loops; the footer now sits at the very bottom of the page. */
 function renderFooter(){
   const f=(typeof document!=="undefined"&&document.getElementById)?document.getElementById("footer"):null;
-  if(f){ f.innerHTML=""; f.style.display="none"; }
+  if(!f) return;
+  f.style.display="";
+  const year = new Date().getFullYear();
+  const wa = "https://wa.me/" + waNumber(settings.whatsapp||settings.phone);
+  const payChip = (icon,label,sub)=>`<span class="foot-pay">${icon}<span><b>${label}</b><small>${sub}</small></span></span>`;
+  f.innerHTML = `
+  <div class="foot-in">
+    <div>
+      <h4>${esc(settings.storeName)}</h4>
+      <p class="foot-about">${esc(settings.tagline)}<br>${esc(settings.banner)}</p>
+      <div class="foot-contact"><span>📞</span><div><b>${esc(settings.phone||"")}</b><br><a href="${wa}" target="_blank" rel="noopener">WhatsApp par baat karein</a></div></div>
+      <div class="foot-contact"><span>✉️</span><div><b>${esc(SUPPORT_EMAIL)}</b><br><a href="mailto:${esc(SUPPORT_EMAIL)}">Email karein</a></div></div>
+    </div>
+    <div>
+      <h4>Shop</h4>
+      <a href="#products">🛍️ All Products</a>
+      <a href="#categories">🗂️ Categories</a>
+      <a href="#products" onclick="showDeals();return false;">🔥 Hot Deals &amp; Sale</a>
+      <a href="#category:events-gifting">🎁 Gifts</a>
+      <a href="#search:bag">👜 Bags</a>
+      <a href="#search:shoes">👟 Shoes</a>
+    </div>
+    <div>
+      <h4>Customer Care</h4>
+      ${shopInfoLinks().map(([route,label])=>`<a href="#${route}">${label}</a>`).join("")}
+      <a href="#support">💬 Support</a>
+      <a href="#orders">📦 Track / My Orders</a>
+    </div>
+    <div>
+      <h4>Payments &amp; Trust</h4>
+      <div class="foot-pays">
+        ${payChip("💵","Cash on Delivery","Delivery "+fmt(settings.deliveryFee)+" flat")}
+        ${payChip("💚","Easypaisa",esc(settings.easypaisa||""))}
+        ${payChip("❤️","JazzCash",esc(settings.jazzcash||""))}
+        ${payChip("👛",esc(WALLET_NAME),"Store wallet")}
+        ${payChip("🏦","Bank Transfer","Advance payment")}
+      </div>
+      <p class="foot-trust">✅ Trusted platform · 🔒 Secure payments<br>↩️ 48-hour easy returns · 🚚 Delivery poore Pakistan mein<br>⭐ ${allProducts().length.toLocaleString()} products · 💬 24/7 WhatsApp support</p>
+    </div>
+    <div>
+      <h4>Connect With Us</h4>
+      <a href="${wa}" target="_blank" rel="noopener">💬 WhatsApp</a>
+      <a href="tel:${esc(normalizePhone(settings.phone)||settings.phone)}">📞 Call: ${esc(settings.phone||"")}</a>
+      <a href="mailto:${esc(SUPPORT_EMAIL)}">✉️ ${esc(SUPPORT_EMAIL)}</a>
+      <p class="foot-about">Order se pehle ya baad mein koi bhi sawal ho — WhatsApp par pooch lein, hum foran jawab dete hain.</p>
+    </div>
+  </div>
+  <div class="foot-bar"><span>© ${year} ${esc(settings.storeName)} — Socho · Dekho · Kharido, bharosay ke saath</span><span>🚚 Flat delivery ${fmt(settings.deliveryFee)} · COD available</span></div>`;
 }
 /* Little line shown at the bottom of the endless feed so the loop reads as
    intentional ("keep scrolling — more products coming") rather than broken. */
 function endlessBarHTML(){
   return `<div class="endless-bar" id="endlessBar" role="status" aria-live="polite">`+
     `<span class="dot"></span> Keep scrolling — ${allProducts().length.toLocaleString()} products, endless feed `+
-    `<span class="muted" style="font-weight:600">· no footer by design</span></div>`;
+    `<span class="muted" style="font-weight:600">· footer neeche hai ↓</span></div>`;
 }
 
 /* ---------- media (image OR video) with play-button thumbnail ---------- */
@@ -2331,6 +2408,171 @@ function categoryRailHTML(){
       <div class="cat-rail">${items.map(card).join("")}<a class="cat-more" href="#category:${c.slug}">Show more</a></div></section>`;
   }).join("");
 }
+/* ---------- HOME REDESIGN (Naheed.pk-style, nukto.shop ke hisaab se) ----------
+   Order: auto full-screen product slider → popular categories (product images)
+   → 12.12 sale → brands ek line (logos) → discount banners (alag-alag %)
+   → bags → shoes → (wide New Year banner) → selling brands/hot deals.
+   Sponsored slots abhi nahi hain, is liye slider/banners CSV products se bharay
+   hain — owner baad mein sponsored images laga sakta hai (markup wahi rahega). */
+const BAG_RE = /\b(bag|handbag|backpack|purse|clutch|wallet|tote)\b/i;
+const SHOE_RE = /\b(shoe|shoes|sneaker|sneakers|sandal|sandals|heel|heels|khussa|chappal|slipper|slippers|loafer|loafers)\b/i;
+function sliderProducts(){
+  const pool = allProducts().filter(p=>p.stock>0 && p.img && !isVideoUrl(p.img));
+  const promo = pool.filter(p=>discountPct(p)>0);
+  const rest = shuffleCopy(pool.filter(p=>!discountPct(p)));
+  const seen = new Set(); const out = [];
+  promo.concat(rest).forEach(p=>{ if(!seen.has(p.id) && out.length<6){ seen.add(p.id); out.push(p); } });
+  return out;
+}
+function heroSliderHTML(){
+  const slides = sliderProducts();
+  if(!slides.length) return "";
+  return `<section class="hero-slider" id="heroSlider" aria-label="Featured products">`+
+    slides.map((p,i)=>{
+      const d = discountPct(p); const sale = salePrice(p,p.price);
+      return `<div class="hs-slide${i===0?" on":""}" ${i===0?'aria-hidden="false"':'aria-hidden="true"'}>
+        <img class="hs-img" src="${esc(p.img)}" alt="${esc(p.name)}" ${i===0?'loading="eager"':'loading="lazy"'} decoding="async">
+        <div class="hs-shade"></div>
+        <div class="hs-content">
+          <span class="hs-tag">${esc(p.catLabel||"Featured")}</span>
+          ${d?`<span class="hs-off">-${d}% SALE</span>`:""}
+          <h2 class="hs-title">${esc(p.name)}</h2>
+          <p class="hs-price">${fmt(sale)}${sale<p.price?` <span class="old">${fmt(p.price)}</span>`:""} <span class="hs-del">· Delivery ${fmt(settings.deliveryFee)}</span></p>
+          <div class="hs-cta">
+            <button class="btn btn-gold" onclick="go('product','${p.id}')">🛍️ Shop Now</button>
+            ${p.vars&&p.vars.length?`<button class="btn btn-ghost hs-ghost" onclick="go('product','${p.id}')">Choose options</button>`:`<button class="btn btn-ghost hs-ghost" onclick="addCart('${p.id}')">Add to Cart</button>`}
+          </div>
+        </div>
+      </div>`;
+    }).join("")+
+    `<button class="hs-arrow hs-prev" onclick="hsGo(heroSlideIdx-1)" aria-label="Previous slide">‹</button>
+     <button class="hs-arrow hs-next" onclick="hsGo(heroSlideIdx+1)" aria-label="Next slide">›</button>
+     <div class="hs-dots">${slides.map((p,i)=>`<button class="hs-dot${i===0?" on":""}" onclick="hsGo(${i})" aria-label="Slide ${i+1}"></button>`).join("")}</div>
+  </section>`;
+}
+let heroSlideIdx = 0, heroSliderTimer = null, heroSliderPaused = false;
+function hsShow(){
+  const slides = document.querySelectorAll(".hs-slide");
+  const dots = document.querySelectorAll(".hs-dot");
+  if(!slides.length) return;
+  heroSlideIdx = ((heroSlideIdx % slides.length) + slides.length) % slides.length;
+  slides.forEach((s,i)=>{ s.classList.toggle("on", i===heroSlideIdx); s.setAttribute("aria-hidden", i===heroSlideIdx?"false":"true"); });
+  dots.forEach((d,i)=>d.classList.toggle("on", i===heroSlideIdx));
+}
+function hsGo(i){ heroSlideIdx = i; hsShow(); startHeroSlider(true); }
+function startHeroSlider(force){
+  try{
+    const box = document.getElementById("heroSlider");
+    const slides = document.querySelectorAll(".hs-slide");
+    if(!box || slides.length<2) return;
+    if(heroSliderTimer && !force) return;
+    if(heroSliderTimer) clearInterval(heroSliderTimer);
+    if(!box._hsWired){
+      box._hsWired = true;
+      box.addEventListener("mouseenter", ()=>{ heroSliderPaused = true; });
+      box.addEventListener("mouseleave", ()=>{ heroSliderPaused = false; });
+      box.addEventListener("touchstart", ()=>{ heroSliderPaused = true; }, {passive:true});
+      box.addEventListener("touchend", ()=>{ heroSliderPaused = false; }, {passive:true});
+    }
+    heroSliderTimer = setInterval(()=>{ if(!heroSliderPaused){ heroSlideIdx++; hsShow(); } }, 4500);
+  }catch(e){}
+}
+function popularCatsHTML(){
+  const top = CATEGORIES.slice(0,8);
+  if(!top.length) return "";
+  const tiles = top.map(c=>{
+    const rep = allProducts().find(p=>p.cat===c.slug && p.img && !isVideoUrl(p.img));
+    return `<a class="pop-cat" href="#category:${c.slug}">
+      ${rep?`<img src="${esc(rep.img)}" alt="${esc(c.name)}" loading="lazy" decoding="async">`:`<span class="pop-cat-ph">${esc(c.emoji||"📦")}</span>`}
+      <span class="pop-cat-label">${esc(c.name)}<small>${c.count.toLocaleString()} items</small></span>
+    </a>`;
+  }).join("");
+  return `<section class="sec"><div class="sec-head"><h2>Popular Categories</h2><a href="#categories">All categories →</a></div><div class="pop-cats">${tiles}</div></section>`;
+}
+function goBrandSearch(name){ location.hash = "search:" + encodeURIComponent(name); }
+function brandsStripHTML(){
+  const counts = {};
+  allProducts().forEach(p=>{ const s=String(p.store||"").trim(); if(s) counts[s]=(counts[s]||0)+1; });
+  const names = Object.keys(counts).sort((a,b)=> counts[b]-counts[a] || a.localeCompare(b)).slice(0,20);
+  if(!names.length) return "";
+  const hueOf = s=>{ let h=0; for(let i=0;i<s.length;i++) h=(h*31 + s.charCodeAt(i))%360; return h; };
+  return `<section class="sec"><div class="sec-head"><h2>Shop by Brand</h2><span class="sub">famous brands pehle · sab ek line mein</span></div>
+    <div class="brands-strip">${names.map(n=>{
+      const mono = n.replace(/[^A-Za-z0-9 ]/g,"").trim().split(/\s+/).map(w=>w[0]||"").join("").slice(0,2).toUpperCase() || "•";
+      return `<button class="brand-chip" onclick="goBrandSearch('${esc(n).replace(/'/g,"\\'")}')" title="${esc(n)}"><span class="brand-mono" style="background:hsl(${hueOf(n)} 65% 42%)">${esc(mono)}</span><span class="brand-name">${esc(n)}<small>${counts[n].toLocaleString()} products</small></span></button>`;
+    }).join("")}</div></section>`;
+}
+function showDeals(){ filters.discount = true; if(location.hash.replace("#","").split(":")[0]!=="products"){ location.hash = "products"; } else { render(); } }
+function sale1212HTML(){
+  return `<section class="sale1212">
+    <div class="sale1212-copy">
+      <span class="sale1212-eyebrow">🔥 Limited Time · 12.12 MEGA SALE</span>
+      <h2>12.12 Sale — Up to <b>50% OFF</b></h2>
+      <p>Electronics, fashion, beauty aur home essentials par bari bachat. Har order par delivery sirf ${fmt(settings.deliveryFee)} — COD bhi available hai.</p>
+      <div class="sale1212-chips"><span>50% OFF</span><span>45% OFF</span><span>40% OFF</span><span>30% OFF</span><span>25% OFF</span></div>
+      <button class="btn btn-gold" onclick="showDeals()">🛍️ Shop the Sale</button>
+    </div>
+  </section>`;
+}
+function discBannersHTML(){
+  const banners = [
+    { pct:50, title:"Electronics Mega Sale", sub:"Earbuds · Gadgets · Chargers", slug:"electronics-appliances" },
+    { pct:40, title:"Fashion Sale", sub:"Dresses · Shoes · Bags", slug:"fashion-apparel" },
+    { pct:30, title:"Home Makeover Sale", sub:"Decor · Kitchen · Living", slug:"home-living" },
+    { pct:15, title:"Beauty Treats", sub:"Skincare · Makeup · Care", slug:"health-beauty" },
+  ];
+  const cards = banners.map(b=>{
+    const rep = allProducts().find(p=>p.cat===b.slug && p.img && !isVideoUrl(p.img));
+    return `<a class="disc-banner" href="#category:${b.slug}">
+      ${rep?`<img src="${esc(rep.img)}" alt="" loading="lazy" decoding="async">`:""}
+      <span class="disc-shade"></span>
+      <span class="disc-copy"><span class="disc-pct">${b.pct}%<small>OFF</small></span><span class="disc-title">${esc(b.title)}</span><span class="disc-sub">${esc(b.sub)}</span><span class="disc-shop">Shop Now →</span></span>
+    </a>`;
+  }).join("");
+  return `<div class="disc-banners">${cards}</div>`;
+}
+function wideSaleBannerHTML(){
+  return `<section class="wide-banner">
+    <div>
+      <span class="wide-eyebrow">🎉 New Year Gift Sale</span>
+      <h2>New Year par gifts — Up to <b>45% OFF</b></h2>
+      <p>Apni family aur doston ke liye gift order karein — beauty, fashion, home aur gadgets sab par sale. Delivery ${fmt(settings.deliveryFee)} flat, poore Pakistan mein.</p>
+      <button class="btn btn-gold" onclick="showDeals()">🎁 Gift Sale Dekhein</button>
+    </div>
+  </section>`;
+}
+function productRailHTML(title, items, moreHash){
+  if(!items.length) return "";
+  return `<section class="sec"><div class="sec-head"><h2>${title}</h2><a href="${moreHash}">Show more →</a></div>
+    <div class="cat-rail">${items.map(card).join("")}<a class="cat-more" href="${moreHash}">Show more</a></div></section>`;
+}
+function bagsRailHTML(){
+  const items = shuffleCopy(allProducts().filter(p=>p.stock>0 && BAG_RE.test(p.name))).slice(0,12);
+  return productRailHTML("👜 Bags Collection", items, "#search:bag");
+}
+function shoesRailHTML(){
+  const items = shuffleCopy(allProducts().filter(p=>p.stock>0 && SHOE_RE.test(p.name))).slice(0,12);
+  return productRailHTML("👟 Shoes & Footwear", items, "#search:shoes");
+}
+function hotDealsHTML(){
+  const items = allProducts().filter(p=>p.stock>0 && discountPct(p)>0)
+    .sort((a,b)=> discountPct(b)-discountPct(a) || a.name.localeCompare(b.name)).slice(0,12);
+  if(!items.length) return "";
+  return `<section class="sec"><div class="sec-head"><h2>🏆 Hot Deals — Selling Brands</h2><a href="#products" onclick="showDeals();return false;">Show more →</a></div>
+    <div class="cat-rail">${items.map(card).join("")}<a class="cat-more" href="#products" onclick="showDeals();return false;">Show more</a></div></section>`;
+}
+function homeRedesignHTML(){
+  return heroSliderHTML()
+    + popularCatsHTML()
+    + sale1212HTML()
+    + brandsStripHTML()
+    + discBannersHTML()
+    + bagsRailHTML()
+    + shoesRailHTML()
+    + wideSaleBannerHTML()
+    + hotDealsHTML();
+}
+
 function smoothMedia(){
   const vids=document.querySelectorAll("video.pimage");
   if(!vids.length || typeof IntersectionObserver==="undefined") return;
@@ -2459,7 +2701,7 @@ function productsPage(q, catSlug, section){
   const moreLeft = total > slice.length;
   return `
   <div class="wrap">
-    ${!search ? `
+    ${isHome ? homeRedesignHTML() : (!search ? `
     <section class="hero${BRAND.hero ? " hero-split" : ""}" style="margin-bottom:18px">
       <div class="hero-copy">
       <span class="hero-eyebrow"><i class="pip"></i>${esc(BRAND.eyebrow)}</span>
@@ -2479,7 +2721,7 @@ function productsPage(q, catSlug, section){
       </div>
       </div>
       ${BRAND.hero ? `<figure class="hero-photo" aria-hidden="true"><img src="${BRAND.hero}" alt="" loading="eager" decoding="async"></figure>` : ""}
-    </section>` : ""}
+    </section>` : "")}
     <div class="sec-head"><h2>${pageTitle}</h2>
       <span class="sub">${total.toLocaleString()} products ${search? "— ‘"+esc(search)+"’":""}</span></div>
     ${search? "" : tagChipBar(activeTag)}
@@ -4876,7 +5118,7 @@ function restoreData(input){
     if(d.coupons) coupons=d.coupons; if(d.analytics) analytics=d.analytics;
     if(d.prodEdit) prodEdit=d.prodEdit; if(d.productDiscounts) productDiscounts=d.productDiscounts; if(d.orders) orders=d.orders; if(d.team) team=d.team; if(d.catRatios) catRatios=d.catRatios; if(d.prodRatios) prodRatios=d.prodRatios; if(d.priceGuard!=null) priceGuard=d.priceGuard;
     if(d.txns) txns=d.txns; if(d.returns) returns=d.returns; if(d.users) users=d.users;
-    PRODUCTS=RAW.map(norm); consolidateCatalogProducts(); applyOverrides(); shuffleProducts(); CATEGORIES=buildCategories(); sanitizeCart();
+    PRODUCTS=RAW.map(norm); consolidateCatalogProducts(); applyOverrides(); shuffleProducts(); CATEGORIES=buildCategories(); buildPromoDiscounts(); sanitizeCart();
     saveAll(); render(); toast("Backup restored ✅");
   }catch(e){ toast("Invalid backup file ❌"); } };
   rd.readAsText(f);
@@ -5031,8 +5273,8 @@ function render(){
   const isAdmin=view==="admin";
   // Admin = clean shell only: hide the public storefront header, footer, theme FAB/panel, cookie bar.
   const hdr=$id("header"); if(hdr) hdr.style.display=isAdmin?"none":"block";
-  // no footer at all — the endless product feed is the bottom of the page
-  const _ftr=$id("footer"); if(_ftr){ _ftr.innerHTML=""; _ftr.style.display="none"; }
+  // footer shows on every public page (owner 2026-12-22); admin keeps a clean shell
+  const _ftr=$id("footer"); if(_ftr){ if(isAdmin){ _ftr.innerHTML=""; _ftr.style.display="none"; } else { renderFooter(); } }
   const tf=$id("themeFab"); if(tf) tf.style.display="none"; // floating circle removed (confused with WhatsApp button) — themes in Settings
   const tp=$id("themePanel"); if(tp){ if(isAdmin) tp.classList.remove("open"); }
   const cb=$id("cookiebar"); if(cb) cb.style.display=isAdmin?"none":"";

@@ -306,8 +306,7 @@
   .main-admin{background:#F7F7F2}
   .toolbar{background:#fff;border:1px solid rgba(36,36,36,.12);border-radius:14px}
 
-  /* ---------- NO FOOTER: the product feed loops forever instead ---------- */
-  footer#footer{display:none !important}
+  /* ---------- FOOTER: owner (2026-12-22) wants the Naheed-style footer back ---------- */
   .endless-bar{display:flex;align-items:center;justify-content:center;gap:10px;margin:26px auto 34px;
     padding:12px 18px;border-radius:999px;background:rgba(255,255,255,.82);border:1.5px solid rgba(167,139,250,.55);
     color:#242424;font-weight:800;font-size:13px;box-shadow:0 8px 22px rgba(36,36,36,.12);width:max-content;max-width:92vw;text-align:center}
