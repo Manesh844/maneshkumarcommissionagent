@@ -1394,6 +1394,15 @@ t("m11: sections use Show more instead of weak subs", !src9.includes("High deman
   t("design: promo sale discounts exist with varied percentages",
     (() => { const s = new Set(app.PRODUCTS.filter(p=>!p.hidden).map(p=>app.discountPct(p)).filter(d=>d>0)); return s.size >= 4; })());
   t("design: New Year gift banner present", /New Year/.test(home) && /Gift Sale/.test(home));
+  /* Speed (owner 2026-12-22: site stuck ho rahi thi, images ek dum se download
+     mat karwao): home par har category ki rail dobara render nahi hoti (sirf
+     bags/shoes/deals rails), slider ki pehli image pehle load hoti hai aur
+     baqi slides tabhi download hoti hain jab slide aati hai (data-src). */
+  t("speed: home renders only the few redesign rails (no all-category dump)",
+    (home.match(/cat-rail/g) || []).length <= 5, (home.match(/cat-rail/g) || []).length);
+  t("speed: slider first image is eager/high-priority, later slides deferred via data-src",
+    /fetchpriority="high"/.test(home) && /data-src=/.test(home));
+  t("speed: feed renders 24 cards first, rest on scroll", /FEED_STEP=24/.test(appSrc));
   t("design: the hero photo exists on disk and is a real JPEG",
     (() => { const f = path.join(__dirname, "..", "img", "hero-mkca.jpg");
       return fs.existsSync(f) && fs.readFileSync(f).slice(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])); })());

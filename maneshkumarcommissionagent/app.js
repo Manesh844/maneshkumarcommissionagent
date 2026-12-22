@@ -2269,7 +2269,7 @@ function mediaHTML(p, opts){
   const src = String(p.img||"").trim();
   const cls = opts.cls||"pimage";
   const emoji = p.emoji||"📦";
-  const lazy = opts.lazy===false ? "" : " loading=\"lazy\"";
+  const lazy = opts.lazy===false ? "" : " loading=\"lazy\" fetchpriority=\"low\"";
   const st = opts.style ? ' style="'+opts.style+'"' : "";
   // No emoji — use a neutral skeleton shimmer while media loads / if it fails.
   const sk = `<div class="media-sk"><div class="sk"></div></div>`;
@@ -2389,7 +2389,7 @@ function tagChipBar(active){
     ${TAGS.map(t=>`<button class="chip ${active===t.id?"active":""}" onclick="setTag('${t.id}')" style="${active===t.id?"":""}">${t.label}</button>`).join("")}
   </div>`;
 }
-const FEED_STEP=60;
+const FEED_STEP=24; // pehle sirf 24 cards render + baqi scroll par (site stuck/order fix, owner 2026-12-22)
 function shuffleCopy(arr){
   const a=arr.slice();
   try{ if(typeof process!=="undefined"&&process.env&&process.env.NUKTO_NO_SHUFFLE) return a; }catch(e){}
@@ -2431,7 +2431,9 @@ function heroSliderHTML(){
     slides.map((p,i)=>{
       const d = discountPct(p); const sale = salePrice(p,p.price);
       return `<div class="hs-slide${i===0?" on":""}" ${i===0?'aria-hidden="false"':'aria-hidden="true"'}>
-        <img class="hs-img" src="${esc(p.img)}" alt="${esc(p.name)}" ${i===0?'loading="eager"':'loading="lazy"'} decoding="async">
+        ${i===0
+          ? `<img class="hs-img" src="${esc(p.img)}" alt="${esc(p.name)}" loading="eager" fetchpriority="high" decoding="async">`
+          : `<img class="hs-img" data-src="${esc(p.img)}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="${esc(p.name)}" loading="lazy" fetchpriority="low" decoding="async">`}
         <div class="hs-shade"></div>
         <div class="hs-content">
           <span class="hs-tag">${esc(p.catLabel||"Featured")}</span>
@@ -2451,6 +2453,14 @@ function heroSliderHTML(){
   </section>`;
 }
 let heroSlideIdx = 0, heroSliderTimer = null, heroSliderPaused = false;
+function hsLoadImg(slide){
+  /* Image tabhi download karo jab slide dikhne wali ho (owner: ek dum se saari
+     images download mat karwao — pehla product pehle load ho). */
+  try{
+    const img = slide.querySelector("img.hs-img");
+    if(img && img.getAttribute("data-src")){ img.src = img.getAttribute("data-src"); img.removeAttribute("data-src"); }
+  }catch(e){}
+}
 function hsShow(){
   const slides = document.querySelectorAll(".hs-slide");
   const dots = document.querySelectorAll(".hs-dot");
@@ -2458,6 +2468,8 @@ function hsShow(){
   heroSlideIdx = ((heroSlideIdx % slides.length) + slides.length) % slides.length;
   slides.forEach((s,i)=>{ s.classList.toggle("on", i===heroSlideIdx); s.setAttribute("aria-hidden", i===heroSlideIdx?"false":"true"); });
   dots.forEach((d,i)=>d.classList.toggle("on", i===heroSlideIdx));
+  hsLoadImg(slides[heroSlideIdx]);
+  hsLoadImg(slides[(heroSlideIdx+1) % slides.length]); // agli slide pehle se ready, baqi nahi
 }
 function hsGo(i){ heroSlideIdx = i; hsShow(); startHeroSlider(true); }
 function startHeroSlider(force){
@@ -2475,6 +2487,7 @@ function startHeroSlider(force){
       box.addEventListener("touchend", ()=>{ heroSliderPaused = false; }, {passive:true});
     }
     heroSliderTimer = setInterval(()=>{ if(!heroSliderPaused){ heroSlideIdx++; hsShow(); } }, 4500);
+    hsShow(); // pehli slide ke saath sirf agli slide ki image pehle se ready karo
   }catch(e){}
 }
 function popularCatsHTML(){
@@ -2483,23 +2496,43 @@ function popularCatsHTML(){
   const tiles = top.map(c=>{
     const rep = allProducts().find(p=>p.cat===c.slug && p.img && !isVideoUrl(p.img));
     return `<a class="pop-cat" href="#category:${c.slug}">
-      ${rep?`<img src="${esc(rep.img)}" alt="${esc(c.name)}" loading="lazy" decoding="async">`:`<span class="pop-cat-ph">${esc(c.emoji||"📦")}</span>`}
-      <span class="pop-cat-label">${esc(c.name)}<small>${c.count.toLocaleString()} items</small></span>
+      <span class="pop-cat-img">${rep?`<img src="${esc(rep.img)}" alt="${esc(c.name)}" loading="lazy" fetchpriority="low" decoding="async">`:`<span class="pop-cat-ph">${esc(c.emoji||"📦")}</span>`}</span>
+      <span class="pop-cat-name">${esc(c.name)}</span><small class="pop-cat-count">${c.count.toLocaleString()} items</small>
     </a>`;
   }).join("");
   return `<section class="sec"><div class="sec-head"><h2>Popular Categories</h2><a href="#categories">All categories →</a></div><div class="pop-cats">${tiles}</div></section>`;
 }
 function goBrandSearch(name){ location.hash = "search:" + encodeURIComponent(name); }
+const FAMOUS_BRANDS = [
+  ["Apple",/\bapple\b/i],["Samsung",/\bsamsung\b/i],["Xiaomi",/\bxiaomi\b/i],["Lenovo",/\blenovo\b/i],
+  ["Nike",/\bnike\b/i],["Adidas",/\badidas\b/i],["Sony",/\bsony\b/i],["JBL",/\bjbl\b/i],
+  ["OnePlus",/\boneplus\b/i],["Infinix",/\binfinix\b/i],["Anker",/\banker\b/i],["Oppo",/\boppo\b/i],
+  ["Vivo",/\bvivo\b/i],["Realme",/\brealme\b/i],["Dell",/\bdell\b/i],["HP",/\bhp\b/i],
+  ["Huawei",/\bhuawei\b/i],["Puma",/\bpuma\b/i],
+];
 function brandsStripHTML(){
+  /* Naheed ke "Best Sellers" brand tiles ki tarah: famous brands pehle
+     (products ke titles mein jin ke naam aate hain), phir CSV ke baqi brands
+     (Store column) zyada products walay pehle. Tile par brand ka logo-style
+     monogram block + naam — asal logo files hon to img isi jagah lag sakta hai. */
+  const lowers = allProducts().map(p=>p.name.toLowerCase());
+  const famous = FAMOUS_BRANDS.map(([name,re])=>{
+    let c=0; for(const t of lowers){ if(re.test(t)) c++; }
+    return { name, count:c };
+  }).filter(b=>b.count>=3).sort((a,b)=>b.count-a.count);
   const counts = {};
   allProducts().forEach(p=>{ const s=String(p.store||"").trim(); if(s) counts[s]=(counts[s]||0)+1; });
-  const names = Object.keys(counts).sort((a,b)=> counts[b]-counts[a] || a.localeCompare(b)).slice(0,20);
-  if(!names.length) return "";
+  const seenNames = new Set(famous.map(b=>b.name.toLowerCase()));
+  const rest = Object.keys(counts).sort((a,b)=> counts[b]-counts[a] || a.localeCompare(b))
+    .filter(n=>!seenNames.has(n.toLowerCase()))
+    .map(n=>({ name:n, count:counts[n] }));
+  const brands = famous.concat(rest).slice(0,16);
+  if(!brands.length) return "";
   const hueOf = s=>{ let h=0; for(let i=0;i<s.length;i++) h=(h*31 + s.charCodeAt(i))%360; return h; };
-  return `<section class="sec"><div class="sec-head"><h2>Shop by Brand</h2><span class="sub">famous brands pehle · sab ek line mein</span></div>
-    <div class="brands-strip">${names.map(n=>{
-      const mono = n.replace(/[^A-Za-z0-9 ]/g,"").trim().split(/\s+/).map(w=>w[0]||"").join("").slice(0,2).toUpperCase() || "•";
-      return `<button class="brand-chip" onclick="goBrandSearch('${esc(n).replace(/'/g,"\\'")}')" title="${esc(n)}"><span class="brand-mono" style="background:hsl(${hueOf(n)} 65% 42%)">${esc(mono)}</span><span class="brand-name">${esc(n)}<small>${counts[n].toLocaleString()} products</small></span></button>`;
+  return `<section class="sec"><div class="sec-head"><h2>Best Sellers — Brands</h2><span class="sub">famous brands pehle · sab ek line mein</span></div>
+    <div class="brands-strip">${brands.map(b=>{
+      const mono = b.name.replace(/[^A-Za-z0-9 ]/g,"").trim().split(/\s+/).map(w=>w[0]||"").join("").slice(0,2).toUpperCase() || "•";
+      return `<button class="brand-chip" onclick="goBrandSearch('${esc(b.name).replace(/'/g,"\\'")}')" title="${esc(b.name)}"><span class="brand-mono" style="background:hsl(${hueOf(b.name)} 62% 40%)">${esc(mono)}</span><span class="brand-name">${esc(b.name)}<small>${b.count.toLocaleString()} products</small></span></button>`;
     }).join("")}</div></section>`;
 }
 function showDeals(){ filters.discount = true; if(location.hash.replace("#","").split(":")[0]!=="products"){ location.hash = "products"; } else { render(); } }
@@ -2754,7 +2787,7 @@ function productsPage(q, catSlug, section){
         ${CATEGORIES.map(c=>`<button class="chip ${filters.cat===c.id?"active":""}" onclick="setFilter('cat','${c.id}')">${esc(c.name)} (${c.count})</button>`).join("")}
       </div>`:""}
       <div>
-        ${isHome? categoryRailHTML() + `<div class="sec-head" style="margin-top:10px"><h2>Shop all products</h2><span class="sub">${total.toLocaleString()} products · scroll karte jao, feed khatam nahi hoti</span></div>` : ""}<div class="pgrid" id="feed-grid">${slice.map(card).join("")|| (search? "<div class='empty'><div class='e'>🔍</div><p>“"+esc(search)+"” ke liye koi product nahi mila — neeche related products dekhein.</p></div>" : "<div class='empty'><div class='e'>🔍</div><p>No products match your filters.</p></div>")}</div>
+        ${isHome? `<div class="sec-head" style="margin-top:10px"><h2>Shop all products</h2><span class="sub">${total.toLocaleString()} products · scroll karte jao, feed khatam nahi hoti</span></div>` : ""}<div class="pgrid" id="feed-grid">${slice.map(card).join("")|| (search? "<div class='empty'><div class='e'>🔍</div><p>“"+esc(search)+"” ke liye koi product nahi mila — neeche related products dekhein.</p></div>" : "<div class='empty'><div class='e'>🔍</div><p>No products match your filters.</p></div>")}</div>
         <div id="feed-sentinel" class="feed-sentinel"></div>
         <div style="text-align:center;margin:14px 0"><button class="btn btn-outline" id="feed-more" onclick="loadMoreFeed()">Load more products</button></div>
         ${endlessBarHTML()}
