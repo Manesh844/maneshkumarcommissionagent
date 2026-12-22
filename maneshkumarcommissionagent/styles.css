@@ -154,7 +154,7 @@
   .cat-row .cat-name .count{color:var(--muted);font-size:12px}
   .cat-row .arr{margin-left:auto;color:var(--muted);font-weight:700}
   /* Fluid product grid: adapts to any width (TV / desktop / tablet / phone) */
-  .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:16px}
+  .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(238px,1fr));gap:16px}
   @media(max-width:640px){.pgrid{grid-template-columns:repeat(2,1fr);gap:12px}}
   @media(max-width:360px){.pgrid{grid-template-columns:repeat(2,1fr);gap:10px}}
   /* Category rails (home): each category is ONE row; its products sit in a
@@ -163,12 +163,12 @@
   .cat-rail{display:flex;gap:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:2px 2px 12px}
   .cat-rail::-webkit-scrollbar{height:6px}
   .cat-rail::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
-  .cat-rail .pcard{flex:0 0 clamp(152px,44vw,200px);scroll-snap-align:start}
+  .cat-rail .pcard{flex:0 0 clamp(205px,54vw,262px);scroll-snap-align:start}
   .cat-more{flex:0 0 132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1.5px dashed var(--line);border-radius:16px;color:var(--muted);font-weight:700;font-size:13px;text-align:center;text-decoration:none;background:var(--bg);transition:.2s}
   .cat-more:hover{color:var(--emerald-d);border-color:var(--emerald)}
   .pcard{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;transition:.25s;position:relative;display:flex;flex-direction:column;box-shadow:var(--shadow-sm)}
   .pcard:hover{transform:translateY(-5px);border-color:rgba(30,58,138,.35);box-shadow:var(--shadow)}
-  .pimg{height:172px;display:grid;place-items:center;font-size:56px;position:relative;overflow:hidden;background:var(--pimg-bg)}
+  .pimg{height:218px;display:grid;place-items:center;font-size:56px;position:relative;overflow:hidden;background:var(--pimg-bg)}
   .pimg .pf{font-size:56px;opacity:.85}
   /* skeleton media block (used while loading / for no-media products) */
   .media-sk{position:absolute;inset:0;display:grid;place-items:center;background:var(--pimg-bg);overflow:hidden}
@@ -193,7 +193,7 @@
   .vid-detail video.pimage{opacity:1;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .pbody{padding:12px 14px 14px;display:flex;flex-direction:column;flex:1;gap:5px}
   .pcat{font-size:11px;font-weight:700;color:var(--emerald-d);text-transform:uppercase;letter-spacing:.3px}
-  .ptitle{font-weight:700;font-size:14px;line-height:1.3;min-height:38px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .ptitle{font-weight:700;font-size:15px;line-height:1.3;min-height:42px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .stars{font-size:13px;color:var(--gold)}
   .stars .sc{color:#d5dae3}
   .pprice{display:flex;align-items:center;gap:7px;font-weight:800;font-size:17px}
@@ -420,9 +420,9 @@
     .icons .icon-btn{width:38px;height:38px}
     .search{order:3;flex:1 0 100%;width:100%;min-width:0}
     .pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .pimg{height:145px}
+    .pimg{height:188px}
     .pbody{padding:10px;gap:4px}
-    .ptitle{font-size:12.5px;min-height:34px}
+    .ptitle{font-size:13.5px;min-height:36px}
     .pprice{font-size:15px;gap:4px;flex-wrap:wrap}
     .pprice .old{font-size:10px}
     .padd{font-size:12px;padding:9px 5px;border-radius:10px}
@@ -532,3 +532,8 @@
 .brand-mono{width:56px;height:56px;font-size:22px;box-shadow:0 8px 18px rgba(16,24,40,.25)}
 .brand-name{align-items:center;text-align:center}
 .disc-shade{background:linear-gradient(100deg,rgba(6,10,24,.86) 8%,rgba(6,10,24,.45) 55%,rgba(6,10,24,.10))}
+
+/* ---------- loading screen: shop background (brand gradient + soft dots) ---------- */
+#loading{min-height:100vh;background-color:var(--dark1);background-image:radial-gradient(rgba(255,255,255,.08) 1.5px,transparent 1.6px),linear-gradient(150deg,var(--dark1) 0%,var(--primary-d) 135%);background-size:26px 26px,100% 100%}
+#loading .load-word{color:#fff}
+#loading .load-word small{color:var(--gold)}

@@ -630,7 +630,7 @@ function initCatalog(){
   Object.entries(catOverrides).forEach(([slug,o])=>{ if(o&&o.name){ allProducts().forEach(p=>{ if(p.cat===slug) p.catLabel=o.name; }); } });
   CATEGORIES = buildCategories();
   buildPromoDiscounts();
-  buildSearchIndex();
+  // Search index lazy banta hai pehli search par (_doc) — startup tez rehta hai.
   sanitizeCart();
 }
 // drop any cart/wishlist entries that reference products that no longer exist,
@@ -1881,6 +1881,7 @@ function stemmedToks(q){ return tokenize(q).map(stem).filter(Boolean); }
 
 // per-product search documents, built once (Map: id -> {name, head, all})
 const _SEARCH_INDEX = new Map();
+let _searchBuilt = false; // index banta hai pehli search par (startup tez — speed fix)
 function buildSearchIndex(){
   _SEARCH_INDEX.clear();
   try{ _SEARCH_CACHE.clear(); }catch(e){}
@@ -1890,8 +1891,12 @@ function buildSearchIndex(){
     const all  = head+" "+normText(p.desc)+" "+normText(p.id)+" "+normText(p.store); // id/store internal-only (UI me kabhi show nahi hote)
     _SEARCH_INDEX.set(p.id, {name, head, all});
   });
+  _searchBuilt = true;
 }
-function _doc(p){ return _SEARCH_INDEX.get(p.id) || {name:normText(p.name), head:normText(p.name), all:normText(p.name)}; }
+function _doc(p){
+  if(!_searchBuilt && !_SEARCH_INDEX.has(p.id)){ try{ buildSearchIndex(); }catch(e){} }
+  return _SEARCH_INDEX.get(p.id) || {name:normText(p.name), head:normText(p.name), all:normText(p.name)};
+}
 
 // Score one token against one product. 0 = no match.
 // 6 whole word in the title · 5 title contains it · 4 word starts with it (so a typo in
@@ -2283,10 +2288,20 @@ function mediaHTML(p, opts){
       `<video class="${cls}" src="${esc(src)}"${st} controls autoplay muted loop playsinline preload="metadata" onloadedmetadata="if(this.duration>0){try{this.currentTime=Math.min(1.2,this.duration*0.2)}catch(e){}}"${lazy} onerror="${fallback}">${emoji}</video>`+
       `</div>`;
   }
-  // THUMBNAIL mode (cards / grid): muted preview + functional play button that opens product
+  // THUMBNAIL mode (cards / grid): speed fix — agar main media video hai to
+  // pehle gallery ki photo dikhao (video download hi nahi hota); warna video
+  // sirf tap/play par load hota hai (preload="none"). Pehle har video card
+  // metadata download karta tha, is liye page stuck/late feel hota tha.
   if(isVideoUrl(src)){
+    const gp = (p.gal||[]).find(g=>g && !isVideoUrl(String(g)));
+    if(gp){
+      return `<div class="vid-thumb">`+
+        `<img class="${cls}" src="${esc(gp)}" alt="${esc(p.name)}"${st}${lazy} decoding="async" onerror="${fallback}">`+
+        `<span class="vbadge bottom-left">▶ Video</span>`+
+        `</div>`;
+    }
     return `<div class="vid-thumb">`+
-      `<video class="${cls}" src="${esc(src)}"${st} muted loop playsinline preload="metadata" onloadedmetadata="if(this.duration>0){try{this.currentTime=Math.min(1.2,this.duration*0.3)}catch(e){}}"${lazy} onerror="${fallback}">${emoji}</video>`+
+      `<video class="${cls}" src="${esc(src)}"${st} muted loop playsinline preload="none"${lazy} onerror="${fallback}">${emoji}</video>`+
       `<button class="vplay" onclick="event.stopPropagation();var v=this.parentElement.querySelector('video');if(v){v.controls=true;v.muted=false;v.play().catch(function(){});this.style.display='none';}" aria-label="Play video">${PLAY_ICON}</button>`+
       `<span class="vbadge bottom-left">▶ Video</span>`+
       `</div>`;
@@ -2294,9 +2309,12 @@ function mediaHTML(p, opts){
   return `<img class="${cls}" src="${esc(src)}" alt="${esc(p.name)}"${st}${lazy} decoding="async" onerror="${fallback}">`;
 }
 /* ---------- product card ---------- */
-function card(p){
+function card(p, opts){
+  const eager = !!(opts && typeof opts==="object" && opts.eager);
   const sale=salePrice(p,p.price);
-  const orig = p.cost>0 ? Math.round(p.cost*2.6) : p.price;
+  /* Market-price strike-through only when a real wholesale cost exists.
+     (CSV catalog me cost == price hai — wahan 2.6x wala fake "62% OFF" nahi dikhana.) */
+  const orig = (p.cost>0 && p.cost<p.price) ? Math.round(p.cost*2.6) : p.price;
   const marketDiscount = orig>p.price ? Math.round((1-p.price/orig)*100):0;
   const d = discountPct(p) || marketDiscount;
   const r = avgRating(p.id);
@@ -2311,7 +2329,7 @@ function card(p){
   if(WINTER_RE.test(p.name)) tags.push('<span class="tag" style="background:linear-gradient(90deg,#38bdf8,#6366f1)">❄️ Winter</span>');
   else if(SPECIAL_RE.test(p.name)) tags.push('<span class="tag" style="background:linear-gradient(90deg,#a855f7,#ec4899)">🎁 Special</span>');
   return `<div class="pcard">
-    <div class="pimg">${mediaHTML(p, {mode: isVideoUrl(p.img)?"thumb":"img"})}
+    <div class="pimg">${mediaHTML(p, {mode: isVideoUrl(p.img)?"thumb":"img", lazy:!eager})}
       ${d?`<span class="off">-${d}%</span>`:""}
       ${tags.slice(0,1).join("")}
     </div>
@@ -2582,7 +2600,7 @@ function wideSaleBannerHTML(){
 function productRailHTML(title, items, moreHash){
   if(!items.length) return "";
   return `<section class="sec"><div class="sec-head"><h2>${title}</h2><a href="${moreHash}">Show more →</a></div>
-    <div class="cat-rail">${items.map(card).join("")}<a class="cat-more" href="${moreHash}">Show more</a></div></section>`;
+    <div class="cat-rail">${items.map((p,idx)=>card(p,{eager:idx<3})).join("")}<a class="cat-more" href="${moreHash}">Show more</a></div></section>`;
 }
 function bagsRailHTML(){
   const items = shuffleCopy(allProducts().filter(p=>p.stock>0 && BAG_RE.test(p.name))).slice(0,12);
@@ -2597,7 +2615,7 @@ function hotDealsHTML(){
     .sort((a,b)=> discountPct(b)-discountPct(a) || a.name.localeCompare(b.name)).slice(0,12);
   if(!items.length) return "";
   return `<section class="sec"><div class="sec-head"><h2>🏆 Hot Deals — Selling Brands</h2><a href="#products" onclick="showDeals();return false;">Show more →</a></div>
-    <div class="cat-rail">${items.map(card).join("")}<a class="cat-more" href="#products" onclick="showDeals();return false;">Show more</a></div></section>`;
+    <div class="cat-rail">${items.map((p,idx)=>card(p,{eager:idx<3})).join("")}<a class="cat-more" href="#products" onclick="showDeals();return false;">Show more</a></div></section>`;
 }
 function homeRedesignHTML(){
   return heroSliderHTML()
@@ -2791,7 +2809,7 @@ function productsPage(q, catSlug, section){
         ${CATEGORIES.map(c=>`<button class="chip ${filters.cat===c.id?"active":""}" onclick="setFilter('cat','${c.id}')">${esc(c.name)} (${c.count})</button>`).join("")}
       </div>`:""}
       <div>
-        ${isHome? `<div class="sec-head" style="margin-top:10px"><h2>Shop all products</h2><span class="sub">${total.toLocaleString()} products · scroll karte jao, feed khatam nahi hoti</span></div>` : ""}<div class="pgrid" id="feed-grid">${slice.map(card).join("")|| (search? "<div class='empty'><div class='e'>🔍</div><p>“"+esc(search)+"” ke liye koi product nahi mila — neeche related products dekhein.</p></div>" : "<div class='empty'><div class='e'>🔍</div><p>No products match your filters.</p></div>")}</div>
+        ${isHome? `<div class="sec-head" style="margin-top:10px"><h2>Shop all products</h2><span class="sub">${total.toLocaleString()} products · scroll karte jao, feed khatam nahi hoti</span></div>` : ""}<div class="pgrid" id="feed-grid">${slice.map((p,idx)=>card(p,{eager:idx<8})).join("")|| (search? "<div class='empty'><div class='e'>🔍</div><p>“"+esc(search)+"” ke liye koi product nahi mila — neeche related products dekhein.</p></div>" : "<div class='empty'><div class='e'>🔍</div><p>No products match your filters.</p></div>")}</div>
         <div id="feed-sentinel" class="feed-sentinel"></div>
         <div style="text-align:center;margin:14px 0"><button class="btn btn-outline" id="feed-more" onclick="loadMoreFeed()">Load more products</button></div>
         ${endlessBarHTML()}
@@ -2893,7 +2911,7 @@ function product(idOrSlug){
   if(activeProductId!==id){ qtySel=1; galIdx=0; selVar=-1; variantChoice={}; activeProductId=id; }
   const r=avgRating(p.id); const revs=reviewsFor(p.id);
   const currentPrice=variantPrice(p);
-  const orig=p.cost>0?Math.round(p.cost*2.6):(p.price?Math.round(p.price*1.35):0);
+  const orig=(p.cost>0 && p.cost<p.price)?Math.round(p.cost*2.6):p.price;
   const d=orig>currentPrice?Math.round((1-currentPrice/orig)*100):0;
   const rel=allProducts().filter(x=>x.cat===p.cat && x.id!==id).slice(0,10);
   if(!recently.includes(p.id)){ recently.unshift(p.id); recently=recently.slice(0,10); saveAll(); }
@@ -5372,7 +5390,7 @@ function boot(){
   pullStorefront();     // global storefront snapshot pull (best-effort, dirty-safe)
 }
 // show the skeleton while catalog.js (10MB) downloads/parses, then render.
-if(document.readyState === "complete") boot();
-else window.addEventListener("load", boot);
+if(document.readyState === "complete" || document.readyState === "interactive") boot();
+else document.addEventListener("DOMContentLoaded", boot);
 // safety: never leave the loader visible if 'load' is somehow delayed
 setTimeout(function(){ if(!booted) boot(); }, 3500);
