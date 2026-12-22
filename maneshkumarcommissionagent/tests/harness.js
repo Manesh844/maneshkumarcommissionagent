@@ -846,7 +846,7 @@ t("m11: magnitude hints (sabse zyada / sabse kam)", src9.includes("sabse zyada")
 t("m11: punchline styled after T&C label", /\.chc-punch\{display:block/.test(src9));
 t("m11: no fixed 1320px container left", !src9.includes("max-width:1320px"));
 t("m11: fluid wrap container", /\.wrap\{width:100%;max-width:none/.test(src9));
-t("m11: product grid fluid auto-fill (no fixed columns)", /\.pgrid\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(176px,1fr\)\)/.test(src9));
+t("m11: product grid fluid auto-fill (no fixed columns)", /\.pgrid\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(238px,1fr\)\)/.test(src9));
 t("m11: footer/nav fluid", /\.nav-inner\{max-width:none/.test(src9) && /\.foot-in\{max-width:none/.test(src9));
 t("m11: modern select styling", /\.select\{appearance:none/.test(src9));
 t("m11: sections use Show more instead of weak subs", !src9.includes("High demand best sellers"));
@@ -1408,6 +1408,14 @@ t("m11: sections use Show more instead of weak subs", !src9.includes("High deman
   t("speed: slider first image is eager/high-priority, later slides deferred via data-src",
     /fetchpriority="high"/.test(home) && /data-src=/.test(home));
   t("speed: feed renders 24 cards first, rest on scroll", /FEED_STEP=24/.test(appSrc));
+  t("speed: video cards use gallery photo thumb, video loads only on play",
+    /const gp = \(p\.gal\|\|\[\]\)\.find\(g=>g && !isVideoUrl/.test(appSrc) && /preload="none"/.test(appSrc));
+  t("speed: search index is lazy (boot does not build it)",
+    !/buildPromoDiscounts\(\);\s*buildSearchIndex\(\);/.test(appSrc) && /_searchBuilt/.test(appSrc));
+  t("loading: shop gradient background + nukto bag logo carries N",
+    /#loading\{min-height:100vh/.test(srcFile("styles.css")) &&
+    /M52\.5 85\.5V67\.8L67\.5 85\.5V67\.8/.test(fs.readFileSync(path.join(__dirname, "..", "img", "bag-nukto.svg"), "utf8")) &&
+    !/M45\.4/.test(fs.readFileSync(path.join(__dirname, "..", "img", "bag-nukto.svg"), "utf8")));
   t("search: clean 'Results for' heading, no product count/number shown",
     (() => { const s = app.productsPage("cream", "", ""); return /Results for/.test(s) && !/exact match/.test(s); })());
   t("logo: nukto logo carries N (not MK) and tab icons exist on disk",

@@ -327,14 +327,14 @@ def main():
         # ---- images in Position order ----
         imgs = [acc["images"][p] for p in sorted(acc["images"].keys())]
         img = imgs[0] if imgs else ""
-        gal = imgs[1:13]
+        gal = imgs[1:9]  # gallery cap 8 (speed: smaller catalog.js)
         if img:
             with_image += 1
 
         desc = clean_text(acc["body"])
         # short = first meaningful sentence-ish chunk, capped (UI uses it in meta/cards)
         short_src = re.sub(r"\s+", " ", desc).strip()
-        short = short_src[:220]
+        short = short_src[:140]
 
         tags_text = acc["tags_raw"] if len(acc["tags_raw"]) <= 500 else acc["tags_raw"][:500]
         (slug, label, emoji), _scores = categorize(acc["title"], handle, desc, tags_text)
@@ -357,7 +357,7 @@ def main():
             "cost": int(base_price),
             "price": int(base_price),
             "img": img,
-            "desc": desc[:4000],
+            "desc": desc[:1000],  # cap for speed (smaller catalog.js)
             "short": short,
             "stock": stock,
             "store": acc["store"],

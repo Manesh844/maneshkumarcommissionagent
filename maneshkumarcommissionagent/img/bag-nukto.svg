@@ -61,12 +61,9 @@
     <!-- bag body -->
     <path d="M30 48h60l-5 50a6 6 0 0 1-6 5.4H41a6 6 0 0 1-6-5.4z" fill="url(#bagTile)"/>
 
-    <!-- MK monogram on the bag -->
+    <!-- N monogram on the bag -->
     <g clip-path="url(#bagClip)">
-      <g transform="translate(60 76.6) scale(0.94) translate(-64.5 -76.6)">
-        <path d="M45.4 85.5V67.8h4.5l5.1 8.9 5.1-8.9h4.5v17.7h-4.3v-10l-4.1 7h-2.4l-4.1-7v10z" fill="url(#bagGold)"/>
-        <path d="M67.6 85.5V67.8h4.4v7.2l6.1-7.2h5.3l-6.9 8 7.2 9.7h-5.3l-4.9-6.7-1.5 1.6v5.1z" fill="url(#bagGold)" opacity=".92"/>
-      </g>
+      <path d="M52.5 85.5V67.8L67.5 85.5V67.8" fill="none" stroke="url(#bagGold)" stroke-width="5" stroke-linejoin="miter"/>
       <rect class="shineBar" x="-20" y="40" width="26" height="80" transform="skewX(-18)" fill="url(#shine)"/>
     </g>
   </g>
