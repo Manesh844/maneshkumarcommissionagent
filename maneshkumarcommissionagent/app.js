@@ -2212,7 +2212,7 @@ function renderFooter(){
   <div class="foot-in">
     <div>
       <h4>${esc(settings.storeName)}</h4>
-      <p class="foot-about">${esc(settings.tagline)}<br>${esc(settings.banner)}</p>
+      <p class="foot-about">${esc(settings.banner)}</p>
       <div class="foot-contact"><span>📞</span><div><b>${esc(settings.phone||"")}</b><br><a href="${wa}" target="_blank" rel="noopener">WhatsApp par baat karein</a></div></div>
       <div class="foot-contact"><span>✉️</span><div><b>${esc(SUPPORT_EMAIL)}</b><br><a href="mailto:${esc(SUPPORT_EMAIL)}">Email karein</a></div></div>
     </div>
@@ -2503,12 +2503,18 @@ function popularCatsHTML(){
   return `<section class="sec"><div class="sec-head"><h2>Popular Categories</h2><a href="#categories">All categories →</a></div><div class="pop-cats">${tiles}</div></section>`;
 }
 function goBrandSearch(name){ location.hash = "search:" + encodeURIComponent(name); }
+/* [name, title-match, brand colour, monogram text colour] — colours are each
+   brand's own logo colour so the tiles actually match the brands. */
 const FAMOUS_BRANDS = [
-  ["Apple",/\bapple\b/i],["Samsung",/\bsamsung\b/i],["Xiaomi",/\bxiaomi\b/i],["Lenovo",/\blenovo\b/i],
-  ["Nike",/\bnike\b/i],["Adidas",/\badidas\b/i],["Sony",/\bsony\b/i],["JBL",/\bjbl\b/i],
-  ["OnePlus",/\boneplus\b/i],["Infinix",/\binfinix\b/i],["Anker",/\banker\b/i],["Oppo",/\boppo\b/i],
-  ["Vivo",/\bvivo\b/i],["Realme",/\brealme\b/i],["Dell",/\bdell\b/i],["HP",/\bhp\b/i],
-  ["Huawei",/\bhuawei\b/i],["Puma",/\bpuma\b/i],
+  ["Apple",/\bapple\b/i,"#111111","#FFFFFF"],["Samsung",/\bsamsung\b/i,"#1428A0","#FFFFFF"],
+  ["Xiaomi",/\bxiaomi\b/i,"#FF6900","#FFFFFF"],["Lenovo",/\blenovo\b/i,"#E2231A","#FFFFFF"],
+  ["Nike",/\bnike\b/i,"#111111","#FFFFFF"],["Adidas",/\badidas\b/i,"#111111","#FFFFFF"],
+  ["Sony",/\bsony\b/i,"#000000","#FFFFFF"],["JBL",/\bjbl\b/i,"#E73137","#FFFFFF"],
+  ["OnePlus",/\boneplus\b/i,"#F5010C","#FFFFFF"],["Infinix",/\binfinix\b/i,"#00A651","#FFFFFF"],
+  ["Anker",/\banker\b/i,"#00A9E0","#FFFFFF"],["Oppo",/\boppo\b/i,"#00B140","#FFFFFF"],
+  ["Vivo",/\bvivo\b/i,"#415FFF","#FFFFFF"],["Realme",/\brealme\b/i,"#FFC72C","#111111"],
+  ["Dell",/\bdell\b/i,"#007DB8","#FFFFFF"],["HP",/\bhp\b/i,"#0096D6","#FFFFFF"],
+  ["Huawei",/\bhuawei\b/i,"#CF0A2C","#FFFFFF"],["Puma",/\bpuma\b/i,"#111111","#FFFFFF"],
 ];
 function brandsStripHTML(){
   /* Naheed ke "Best Sellers" brand tiles ki tarah: famous brands pehle
@@ -2516,9 +2522,9 @@ function brandsStripHTML(){
      (Store column) zyada products walay pehle. Tile par brand ka logo-style
      monogram block + naam — asal logo files hon to img isi jagah lag sakta hai. */
   const lowers = allProducts().map(p=>p.name.toLowerCase());
-  const famous = FAMOUS_BRANDS.map(([name,re])=>{
+  const famous = FAMOUS_BRANDS.map(([name,re,color,fg])=>{
     let c=0; for(const t of lowers){ if(re.test(t)) c++; }
-    return { name, count:c };
+    return { name, count:c, color, fg };
   }).filter(b=>b.count>=3).sort((a,b)=>b.count-a.count);
   const counts = {};
   allProducts().forEach(p=>{ const s=String(p.store||"").trim(); if(s) counts[s]=(counts[s]||0)+1; });
@@ -2528,11 +2534,10 @@ function brandsStripHTML(){
     .map(n=>({ name:n, count:counts[n] }));
   const brands = famous.concat(rest).slice(0,16);
   if(!brands.length) return "";
-  const hueOf = s=>{ let h=0; for(let i=0;i<s.length;i++) h=(h*31 + s.charCodeAt(i))%360; return h; };
   return `<section class="sec"><div class="sec-head"><h2>Best Sellers — Brands</h2><span class="sub">famous brands pehle · sab ek line mein</span></div>
     <div class="brands-strip">${brands.map(b=>{
       const mono = b.name.replace(/[^A-Za-z0-9 ]/g,"").trim().split(/\s+/).map(w=>w[0]||"").join("").slice(0,2).toUpperCase() || "•";
-      return `<button class="brand-chip" onclick="goBrandSearch('${esc(b.name).replace(/'/g,"\\'")}')" title="${esc(b.name)}"><span class="brand-mono" style="background:hsl(${hueOf(b.name)} 62% 40%)">${esc(mono)}</span><span class="brand-name">${esc(b.name)}<small>${b.count.toLocaleString()} products</small></span></button>`;
+      return `<button class="brand-chip" onclick="goBrandSearch('${esc(b.name).replace(/'/g,"\\'")}')" title="${esc(b.name)}"><span class="brand-mono" style="background:${b.color||"var(--primary-d)"};color:${b.fg||"#FFFFFF"}">${esc(mono)}</span><span class="brand-name">${esc(b.name)}<small>${b.count.toLocaleString()} products</small></span></button>`;
     }).join("")}</div></section>`;
 }
 function showDeals(){ filters.discount = true; if(location.hash.replace("#","").split(":")[0]!=="products"){ location.hash = "products"; } else { render(); } }
@@ -2730,7 +2735,7 @@ function productsPage(q, catSlug, section){
   const isHome=!search && !catSlug && !section && !activeTag && filters.cat==="all";
   const activeCat = catSlug? getCat(catSlug): null;
   const tag = search? null : getTag(activeTag);
-  const pageTitle = tag? tag.label : (activeCat? activeCat.name : (section? sectionLabel(section):"All Products"));
+  const pageTitle = search? ("Results for &ldquo;"+esc(search)+"&rdquo;") : (tag? tag.label : (activeCat? activeCat.name : (section? sectionLabel(section):"All Products")));
   const moreLeft = total > slice.length;
   return `
   <div class="wrap">
@@ -2739,9 +2744,8 @@ function productsPage(q, catSlug, section){
       <div class="hero-copy">
       <span class="hero-eyebrow"><i class="pip"></i>${esc(BRAND.eyebrow)}</span>
       <h1>${esc(settings.storeName)}</h1>
-      <p class="urdu">${esc(BRAND.heroLine)}</p>
       <p class="banner-line">${esc(settings.banner)}</p>
-      <p class="hero-meta">${esc(settings.tagline)} · ${allProducts().length.toLocaleString()} products · delivery ${fmt(settings.deliveryFee)}</p>
+      <p class="hero-meta">${allProducts().length.toLocaleString()} products · delivery ${fmt(settings.deliveryFee)}</p>
       <div class="hero-pills">
         <span>🚚 ${esc(settings.deliveryNote)}</span>
         <span>↩️ 48-hour easy returns</span>
@@ -2756,7 +2760,7 @@ function productsPage(q, catSlug, section){
       ${BRAND.hero ? `<figure class="hero-photo" aria-hidden="true"><img src="${BRAND.hero}" alt="" loading="eager" decoding="async"></figure>` : ""}
     </section>` : "")}
     <div class="sec-head"><h2>${pageTitle}</h2>
-      <span class="sub">${total.toLocaleString()} products ${search? "— ‘"+esc(search)+"’":""}</span></div>
+      ${search? "" : `<span class="sub">${total.toLocaleString()} products</span>`}</div>
     ${search? "" : tagChipBar(activeTag)}
     ${search? `<div class="toolbar" style="margin-bottom:14px"><span style="font-size:12px;font-weight:700;color:var(--muted)">Related searches:</span>${relatedSearchTerms(search).map(r=>`<button class="chip" onclick="location.hash='search:'+encodeURIComponent('${esc(r).replace(/'/g,"\\'")}')">${esc(r)}</button>`).join("")}</div>`:""}
     <div>
@@ -2772,7 +2776,7 @@ function productsPage(q, catSlug, section){
           <option value="za" ${filters.sort==="za"?"selected":""}>Name: Z to A</option>
         </select>
         <button class="chip" onclick="setFilter('cat','all');setFilter('inStock',false);setFilter('discount',false);setFilter('sort','');setFilter('quality',false);setFilter('priceMax',Infinity)">Reset</button>
-        ${search?`<span class="muted" style="font-size:12px">${total.toLocaleString()} exact match${total===1?"":"es"}${related.length?" \u00b7 +"+related.length+" related":""}</span>`:""}
+
       </div>
       ${uiDrawer==="f"?`<div class="panel" style="margin-bottom:14px">
         <h3>Filters</h3>
@@ -4897,7 +4901,6 @@ function adminSettings(){
     <div class="two">
       <div class="panel"><h3>🏪 Store Settings</h3>
         <div class="field"><label class="label">Store Name</label><input class="input" id="s_storeName" value="${esc(settings.storeName)}"></div>
-        <div class="field"><label class="label">Tagline</label><input class="input" id="s_tagline" value="${esc(settings.tagline)}"></div>
         <div class="field"><label class="label">Support Email</label><input class="input" id="s_email" value="${esc(settings.supportEmail)}"></div>
         <div class="field"><label class="label">WhatsApp/Contact</label><input class="input" id="s_phone" value="${esc(settings.phone)}"></div>
       </div>
@@ -4918,7 +4921,7 @@ function adminSettings(){
     <div class="notice info" style="margin-top:16px"><b>💡 Security:</b> Admin password hashed hai (source mein plaintext nahi). Delivery charge checkout par auto add hota hai (subtotal − discount + delivery).</div>`,"settings");
 }
 function saveAdminSettings(){ logAct("updated store settings");
-  settings.storeName=$id("s_storeName").value; settings.tagline=$id("s_tagline").value;
+  settings.storeName=$id("s_storeName").value; const _tgEl=$id("s_tagline"); if(_tgEl) settings.tagline=_tgEl.value;
   settings.supportEmail=$id("s_email").value; settings.phone=$id("s_phone").value;
   settings.deliveryFee=Number($id("s_deliveryFee").value)||0;
   settings.deliveryFreeAbove=Number($id("s_deliveryFree").value)||0;
@@ -5333,7 +5336,7 @@ function render(){
       if(md) md.setAttribute("content",decodeHTML(p.desc||p.name).slice(0,150));
     } }
   else if(view==="category"&&arg){ document.title=getCat(arg).name+" — "+settings.storeName; }
-  else if(view==="home"){ document.title=settings.storeName+" — "+settings.tagline; }
+  else if(view==="home"){ document.title=settings.storeName; }
   else if(view==="checkout"){ document.title="Checkout — "+settings.storeName; }
   else if(view==="cart"){ document.title="Cart — "+settings.storeName; }
   else if(view==="admin"){ document.title="Admin — "+settings.storeName; }
