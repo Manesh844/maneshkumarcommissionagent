@@ -1,0 +1,8 @@
+# Cloudflare Pages rewrites (equivalent of vercel.json "rewrites").
+# The app is hash-routed, so only these server paths need handling.
+# Host-based routing (nukto.shop -> nukto.html, nukto robots.txt) cannot be
+# expressed here — _worker.js handles it based on the Host header.
+/admin /index.html 200
+/admin/ /index.html 200
+/admin/* /index.html 200
+/robots.txt /robots-mkca.txt 200

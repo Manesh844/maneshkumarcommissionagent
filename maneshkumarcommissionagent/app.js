@@ -256,7 +256,7 @@ const DEFAULT_SETTINGS = {
   whatsapp:"923420286170",
   easypaisa:"03420286170",
   jazzcash:"03420286170",
-  deliveryFee:199,          // default charge when no city/province zone matches
+  deliveryFee:199,          // FLAT delivery charge on EVERY order (owner 2026-12-22: COD ho ya Easypaisa/JazzCash — har order par Rs.199; city-wise list baad mein aayegi)
   deliveryFreeAbove:0,      // free delivery above this amount (0 = never)
   deliveryZones:[],         // empty = DEFAULT_DELIVERY_ZONES (city/province wise rates)
   deliveryNote:"📦 Delivery nationwide",
@@ -1329,6 +1329,10 @@ function applyStorefrontPull(cloud){
     if(k==="deliveryFee"||k==="deliveryFreeAbove"){ const n = Number(byKey[k]); if(isFinite(n)) settings[k] = Math.round(n); }
     else settings[k] = String(byKey[k]);
   });
+  // Flat Rs.199 period (owner 2026-12-22): cloud par saved purani deliveryFee
+  // wapas aa kar har order wala 199 rule na tore — city-wise list aane par
+  // ye line aur flattenDelivery199Once ka flag dobara socha jayega.
+  if(store.get("nukto.flat199v1", false)) settings.deliveryFee = 199;
   // cloud pull ke baad bhi purana brand wapas na aa jaye (rebrand self-heal)
   brandLockSettings();
   const asJSON = (v, fb) => { try{ const j = JSON.parse(v); return j==null?fb:j; }catch(e){ return fb; } };
@@ -1513,14 +1517,31 @@ const cartDisc = () => {
    a courier zone is matched from the checkout City first, then Province, then the
    store default. Zones are plain data in settings, so the admin edits them in
    Admin → Delivery without touching code, and they sync to every device. */
+/* Owner (2026-12-22): abhi HAR order par flat Rs.199 delivery — COD ho ya
+   Easypaisa/JazzCash advance, sab par. Is liye har zone ki fee 199 hai.
+   Baad mein owner per-city charges ki list dega — tab sirf yahan (ya
+   Admin → Delivery) fees badalni hain, zone system waise hi chalega.
+   Pehle devices par saved purani zone fees (179/189/219...) is code se
+   nahi badalti, is liye neeche flattenDelivery199Once() unko ek dafa
+   is flat list se replace karta hai. */
 const DEFAULT_DELIVERY_ZONES = [
-  {id:"z-khi", label:"Karachi & Sindh", cities:"karachi,hyderabad,sanghar,sukkur,larkana,nawabshah,shaheed benazirabad,thatta,badin,mirpur khas,umarkot,jam nawaz ali,berani", province:"sindh", fee:179},
+  {id:"z-khi", label:"Karachi & Sindh", cities:"karachi,hyderabad,sanghar,sukkur,larkana,nawabshah,shaheed benazirabad,thatta,badin,mirpur khas,umarkot,jam nawaz ali,berani", province:"sindh", fee:199},
   {id:"z-lhr", label:"Punjab (major cities)", cities:"lahore,multan,faisalabad,gujranwala,sialkot,rawalpindi,bahawalpur,sargodha,sheikhupura,jhang,gujrat,okara,sahiwal,rahim yar khan,d.g. khan,dera ghazi khan,kasur,narowal,pakpattan,vehari,bhakkar,layyah,miawali,mianwali", province:"punjab", fee:199},
-  {id:"z-isb", label:"Islamabad capital", cities:"islamabad", province:"islamabad,federal capital territory,ict", fee:189},
-  {id:"z-kpk", label:"Khyber Pakhtunkhwa", cities:"peshawar,abbottabad,mardan,swat,mansehra,dera ismail khan,d.i. khan,nowshera,charsadda,kohat,bannu,haripur,malakand,shangla,batagram,chitral", province:"khyber pakhtunkhwa,kpk,nwfp", fee:219},
-  {id:"z-bal", label:"Balochistan", cities:"quetta,gwadar,khuzdar,turbat,hub,chaman,sibi,zhob,barkhan,nushki", province:"balochistan,baluchistan", fee:249},
-  {id:"z-ajk", label:"AJK & Gilgit-Baltistan", cities:"muzaffarabad,mirpur,rawalakot,bhimber,bagh,hunza,gilgit,skardu,chilas,astore", province:"azad kashmir,ajk,azad jammu kashmir,gilgit baltistan,gilgit-baltistan", fee:259},
+  {id:"z-isb", label:"Islamabad capital", cities:"islamabad", province:"islamabad,federal capital territory,ict", fee:199},
+  {id:"z-kpk", label:"Khyber Pakhtunkhwa", cities:"peshawar,abbottabad,mardan,swat,mansehra,dera ismail khan,d.i. khan,nowshera,charsadda,kohat,bannu,haripur,malakand,shangla,batagram,chitral", province:"khyber pakhtunkhwa,kpk,nwfp", fee:199},
+  {id:"z-bal", label:"Balochistan", cities:"quetta,gwadar,khuzdar,turbat,hub,chaman,sibi,zhob,barkhan,nushki", province:"balochistan,baluchistan", fee:199},
+  {id:"z-ajk", label:"AJK & Gilgit-Baltistan", cities:"muzaffarabad,mirpur,rawalakot,bhimber,bagh,hunza,gilgit,skardu,chilas,astore", province:"azad kashmir,ajk,azad jammu kashmir,gilgit baltistan,gilgit-baltistan", fee:199},
 ];
+/* One-time: saved settings me purani per-city fees hon to flat Rs.199 wali
+   default zones + default fee se replace kar dein (har device ek dafa). */
+function flattenDelivery199Once(){
+  if(store.get("nukto.flat199v1", false)) return;
+  settings.deliveryFee = 199;
+  settings.deliveryZones = DEFAULT_DELIVERY_ZONES.map(z=>Object.assign({}, z));
+  store.set("nukto.flat199v1", true);
+  saveAll();
+  console.info("Delivery: flat Rs.199 applied (owner 2026-12-22).");
+}
 function deliveryZones(){
   let z = settings.deliveryZones;
   if(!Array.isArray(z) || !z.length){ z = DEFAULT_DELIVERY_ZONES; }
@@ -4423,9 +4444,8 @@ function adminDelivery(){
   const running=orders.filter(o=>["confirmed","in_transit","delayed"].indexOf(orderState(o))>=0);
   return adminLayout(`
     <h1 style="margin-top:0">Delivery &amp; Courier</h1>
-    <div class="notice info"><b>🚚 Delivery charges city / province ke hisaab se lagte hain.</b>
-      Checkout par customer city/province likhta hai → yahan di gayi zone list se rate match hota hai → wahi charge order mein save hota hai.
-      Koi zone match na ho to <b>default ${fmt(settings.deliveryFee)}</b> lagta hai.</div>
+    <div class="notice info"><b>🚚 Abhi har order par flat Rs.199 delivery hai</b> (owner, 2026-12-22) — COD ho ya Easypaisa/JazzCash advance, charge ek jaisa. Neeche wali zone list ki saari fees is liye 199 hain.
+      Baad mein per-city charges ki list aayegi to yahin zone fees badal dein — wahi order mein save hoga. Koi zone match na ho to <b>default ${fmt(settings.deliveryFee)}</b> lagta hai.</div>
     <div class="panel" style="margin-bottom:14px">
       <h3 style="margin-top:0">Default charge &amp; COD rules</h3>
       <div class="toolbar" style="margin-bottom:10px">
@@ -5066,6 +5086,7 @@ function boot(){
   }catch(e){}
   try{ initCatalog(); }catch(e){ console.error("initCatalog:", e); }
   try{ purgeStaleData(); }catch(e){ console.warn("purgeStaleData:", e); }
+  try{ flattenDelivery199Once(); }catch(e){ console.warn("flattenDelivery199Once:", e); }
   try{ reconcileWallet(); }catch(e){}
   render();
   showConsent();
